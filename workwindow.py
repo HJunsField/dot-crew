@@ -1,4 +1,7 @@
-"""작업 창: PC 하나에 Claude 칸과 Codex 칸. 지시를 쓰면 그 PC에서 하고 답이 여기 나온다."""
+"""작업 창: 아바타의 세션(Claude, Codex) 하나를 보여 준다. 지시를 쓰면 그 PC에서 하고 답이 여기 나온다.
+
+한 아바타에 세션을 여러 개 두고, 세션마다 창을 따로 띄워 나란히 볼 수 있다.
+"""
 import tkinter as tk
 from tkinter import messagebox, simpledialog
 
@@ -14,27 +17,28 @@ LOOK = {"me": ("나", "me"), "answer": ("", "answer"), "tool": ("  · ", "tool")
 
 
 class WorkWindow:
-    def __init__(self, app, machine, number=1):
+    def __init__(self, app, machine, number, session):
         self.app, self.machine, self.number = app, machine, number
         self.job = config.load_jobs(machine).get(number, {})
         self.address = app.watchers[machine].address
-        self.tool, self.shown, self.round, self.confirmed = "claude", 0, 0, set()
-        self.drafts, self.modes = {}, {tool: tasks.DEFAULT_MODE for tool in tasks.MODES}
+        self.session, self.shown, self.round, self.confirmed = session, 0, 0, set()
+        self.drafts, self.modes, self.tabbed = {}, {}, None
         self.root = tk.Toplevel(app.root, bg=PAPER, padx=8, pady=6)
-        self.title()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.bind("<Escape>", lambda _: self.close())
 
-        top = self.row()
-        self.tabs = {}
-        for tool in tasks.MODES:
-            made = self.tabs[tool] = style.button(top, tool.capitalize(), lambda tool=tool: self.show(tool))
-            made.pack(side="left", padx=(0, 2))
-        style.button(top, "새 대화", self.clear, size=8).pack(side="right")
+        top = self.row()  # 아바타(작업)에 관한 것
+        style.button(top, "+ 아바타", self.add, size=8).pack(side="right")
         if number > 1:
             style.button(top, "삭제", self.remove, size=8).pack(side="right", padx=4)
-        style.button(top, "이름", self.rename, size=8).pack(side="right", padx=(4, 0) if number == 1 else 0)
-        style.button(top, "+ 아바타", self.add, size=8).pack(side="right", padx=4)
+        style.button(top, "이름", self.rename, size=8).pack(side="right", padx=(0, 4) if number == 1 else 0)
+        for tool in tasks.MODES:
+            style.button(top, f"+ {tool.capitalize()} 창", lambda tool=tool: app.add_session(machine, number, tool),
+                         size=8).pack(side="left", padx=(0, 4))
+        self.tabs = self.row()  # 이 작업의 세션들
+        line2 = self.row()
+        style.button(line2, "새 대화", self.clear, size=8).pack(side="left")
+        self.close_session = style.button(line2, "이 세션 지우기", self.drop, size=8)
 
         line = self.row()
         tk.Label(line, text="폴더", bg=PAPER, fg=INK, font=(FONT, 9)).pack(side="left")
@@ -85,19 +89,20 @@ class WorkWindow:
         px = app.px
         width, height = px(520), px(600)
         left, top_, right, bottom_ = app.work_area()
-        x = max(left, min(app.root.winfo_x() - width - px(12), right - width))
+        others = len(app.work)  # 열린 작업 창 왼쪽에 차례로. 자리가 모자라면 조금씩 비껴 놓는다
+        x = app.root.winfo_x() - (width + px(12)) * (others + 1)
+        x = max(left, min(x, right - width)) + (px(28) * others if x < left else 0)
         y = max(top_, min(app.root.winfo_y(), bottom_ - height - px(40)))
         self.root.geometry(f"{width}x{height}+{x}+{y}")
         self.root.minsize(px(380), px(360))
-        busy = [t for t in tasks.MODES if (m := app.talks.get((machine, self.address, t, number))) and (m.asks or m.running)]
-        self.show(busy[0] if busy else "claude")
+        self.show(session)
         style.front(self.root)
         self.input.focus_set()
         self.tick()
 
     def title(self):
         name = self.job.get("name") or (f"작업 {self.number}" if self.number > 1 else "작업")
-        self.root.title(f"{self.machine} · {name}")
+        self.root.title(f"{self.machine} · {name} · {self.label(self.session)}")
 
     def ask_name(self, question, start=""):
         name = simpledialog.askstring("dot-crew", question, initialvalue=start, parent=self.root)
@@ -145,33 +150,73 @@ class WorkWindow:
         return next((vm.get("folder", "") for vm in nodes if vm["name"] == self.machine), "") or "~"
 
     @property
+    def tool(self):
+        return self.session[0]
+
+    @property
     def talk(self):
-        key = self.machine, self.address, self.tool, self.number
+        key = self.machine, self.address, self.tool, self.number, self.session[1]
         if key not in self.app.talks:
             self.app.talks[key] = tasks.Talk(self.tool, self.address)
         return self.app.talks[key]
 
-    def show(self, tool):
-        self.drafts[self.tool] = self.input.get("1.0", "end-1c")
-        self.tool = tool
-        for name, button in self.tabs.items():
-            button.config(bg=ACCENT if name == tool else CODE)
+    @staticmethod
+    def label(session):
+        return session[0].capitalize() + (f" {session[1]}" if session[1] > 1 else "")
+
+    def draw_tabs(self):
+        """세션 단추들. 허락을 기다리면 "!", 일하는 중이면 "…"를 붙인다."""
+        marks = []
+        for session in self.app.sessions_of(self.machine, self.number):
+            talk = self.app.talk_of(self.machine, self.number, session)
+            marks.append((session, " !" if talk and talk.asks else " …" if talk and talk.running else ""))
+        if (marks, self.session) == self.tabbed:
+            return
+        self.tabbed = marks, self.session
+        for old in self.tabs.winfo_children():
+            old.destroy()
+        for i, (session, mark) in enumerate(marks):
+            made = style.button(self.tabs, self.label(session) + mark, lambda s=session: self.pick(s), size=8)
+            made.config(bg=ACCENT if session == self.session else CODE)
+            made.grid(row=i // 5, column=i % 5, padx=(0, 2), pady=1, sticky="we")
+        if self.session[1] > 1:
+            self.close_session.pack(side="left", padx=4)
+        else:
+            self.close_session.pack_forget()
+
+    def pick(self, session):
+        """이 창에서 그 세션을 본다. 다른 창에 떠 있으면 그 창을 앞으로."""
+        for window in self.app.work_of(self.machine, self.number):
+            if window is not self and window.session == session:
+                style.raise_window(window.root)
+                return
+        self.show(session)
+
+    def show(self, session):
+        self.drafts[self.session] = self.input.get("1.0", "end-1c")
+        self.session = session
         self.input.delete("1.0", "end")
-        self.input.insert("1.0", self.drafts.get(tool, ""))
-        self.mode.set(self.modes[tool])
-        self.about.config(text=tasks.MODES[tool][self.mode.get()][1])
+        self.input.insert("1.0", self.drafts.get(session, ""))
+        self.mode.set(self.modes.get(session, tasks.DEFAULT_MODE))
+        self.about.config(text=tasks.MODES[self.tool][self.mode.get()][1])
+        self.title()
         self.redraw()
+
+    def drop(self):
+        if messagebox.askyesno("dot-crew", f"{self.label(self.session)} 세션을 지울까요? 대화가 사라지고 하던 일은 멈춰요.",
+                               parent=self.root):
+            self.app.remove_session(self.machine, self.number, self.session)
 
     def pick_mode(self, mode):
         if mode == "명령까지" and self.tool not in self.confirmed:
             if not messagebox.askyesno(
                     "dot-crew", f"{self.machine}에서 {self.tool.capitalize()}가 묻지 않고 명령을 실행해요.\n"
                                 f"{tasks.MODES[self.tool][mode][1]}\n이 창에서 그렇게 할까요?", parent=self.root):
-                mode = self.modes[self.tool]
+                mode = self.modes.get(self.session, tasks.DEFAULT_MODE)
                 self.mode.set(mode)
             else:
                 self.confirmed.add(self.tool)
-        self.modes[self.tool] = mode
+        self.modes[self.session] = mode
         self.about.config(text=tasks.MODES[self.tool][mode][1])
 
     def redraw(self):
@@ -184,6 +229,7 @@ class WorkWindow:
         self.update()
 
     def update(self):
+        self.draw_tabs()
         talk = self.talk
         if talk.round != self.round:
             self.redraw()
@@ -255,5 +301,6 @@ class WorkWindow:
             messagebox.showerror("dot-crew", "ssh나 터미널을 찾지 못해 열 수 없어요.", parent=self.root)
 
     def close(self):
-        self.app.work.pop((self.machine, self.number), None)
+        if self in self.app.work:
+            self.app.work.remove(self)
         self.root.destroy()

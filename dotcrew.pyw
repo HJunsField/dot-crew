@@ -20,6 +20,7 @@ import sprites
 import style
 from catwindow import CatWindow, NodeWindow
 from helpwindow import HelpWindow
+import tasks
 from workwindow import WorkWindow
 from toast import Toaster
 
@@ -120,7 +121,8 @@ class App:
         self.summary = tk.Label(bar, bg=PAPER, fg=FAINT, font=(FONT, 9), anchor="w", text="캐릭터를 부르는 중…")
         style.button(bar, "+", self.show_nodes, size=8, width=2).pack(side="right")
         self.help = self.nodes = None
-        self.work, self.talks = {}, {}  # (PC, 번호) → 열린 작업 창, (PC, 주소, 도구, 번호) → 대화
+        self.work = []  # 열린 작업 창들
+        self.talks, self.panes = {}, {}  # (PC, 주소, 도구, 번호, 세션) → 대화, (PC, 번호) → [(도구, 세션)]
         self.working = {}
         style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
@@ -236,18 +238,52 @@ class App:
     def working_now(self):
         """작업 창에서 시킨 일이 도는 아바타들. (PC, 번호) → "busy", 허락을 기다리면 "waiting"."""
         now = {}
-        for (machine, _, _, number), talk in self.talks.items():
+        for (machine, _, _, number, _), talk in self.talks.items():
             if talk.asks:
                 now[machine, number] = "waiting"
             elif talk.running:
                 now.setdefault((machine, number), "busy")
         return now
 
+    def sessions_of(self, machine, number):
+        """그 아바타의 세션들 [(도구, 번호)]. 처음에는 Claude와 Codex 하나씩."""
+        return self.panes.setdefault((machine, number), [(tool, 1) for tool in tasks.MODES])
+
+    def talk_of(self, machine, number, session):
+        """세션의 대화. 아직 말을 걸지 않았으면 None."""
+        return self.talks.get((machine, self.watchers[machine].address, session[0], number, session[1]))
+
+    def work_of(self, machine, number):
+        return [w for w in self.work if (w.machine, w.number) == (machine, number)]
+
     def open_work(self, machine, number=1):
-        if (machine, number) in self.work:
-            style.raise_window(self.work[machine, number].root)
-        else:
-            self.work[machine, number] = WorkWindow(self, machine, number)
+        """그 아바타의 작업 창. 열려 있으면 모두 앞으로, 없으면 허락을 기다리거나 일하는 세션부터 연다."""
+        for window in self.work_of(machine, number):
+            style.raise_window(window.root)
+        if self.work_of(machine, number):
+            return
+        sessions_ = self.sessions_of(machine, number)
+        talks = [(s, self.talk_of(machine, number, s)) for s in sessions_]
+        first = next((s for s, t in talks if t and t.asks), None) or next((s for s, t in talks if t and t.running),
+                                                                          sessions_[0])
+        self.work.append(WorkWindow(self, machine, number, first))
+
+    def add_session(self, machine, number, tool):
+        """아바타에 세션을 하나 더 두고 새 창으로 연다."""
+        mine = self.sessions_of(machine, number)
+        session = tool, max((n for t, n in mine if t == tool), default=0) + 1
+        mine.append(session)
+        self.work.append(WorkWindow(self, machine, number, session))
+
+    def remove_session(self, machine, number, session):
+        talk = self.talk_of(machine, number, session)
+        if talk:
+            talk.stop()
+            del self.talks[machine, talk.address, session[0], number, session[1]]
+        self.sessions_of(machine, number).remove(session)
+        for window in self.work_of(machine, number):
+            if window.session == session:
+                window.close()
 
     def add_job(self, machine, name):
         """그 PC에 작업 아바타를 하나 더 두고 작업 창을 연다."""
@@ -259,8 +295,9 @@ class App:
     def remove_job(self, machine, number):
         for key in [k for k in self.talks if k[0] == machine and k[3] == number]:
             self.talks.pop(key).stop()
-        if (machine, number) in self.work:
-            self.work[machine, number].close()
+        for window in self.work_of(machine, number):
+            window.close()
+        self.panes.pop((machine, number), None)
         config.save_job(machine, number, None)
         self.layout = None
 
@@ -269,8 +306,10 @@ class App:
         del self.trackers[name]
         for key in [k for k in self.talks if k[0] == name]:
             self.talks.pop(key).stop()
-        for key in [k for k in self.work if k[0] == name]:
-            self.work[key].close()
+        for window in [w for w in self.work if w.machine == name]:
+            window.close()
+        for key in [k for k in self.panes if k[0] == name]:
+            del self.panes[key]
         for id in [id for id in self.windows if id[0] == name]:
             self.windows[id].close()
         for kept in self.sending, self.marks, self.drafts:

@@ -727,8 +727,20 @@ class AppTest(unittest.TestCase):
                 self.assertIn("웹", text)
                 self.assertEqual(text.count("✎ 작업 시키기"), 2)
                 app.open_work("내 PC", 2)
+                app.add_session("내 PC", 2, "claude")
                 app.root.update()
-                self.assertEqual(app.work["내 PC", 2].root.title(), "내 PC · 웹")
+                first, second = app.work
+                self.assertEqual(second.root.title(), "내 PC · 웹 · Claude 2")
+                self.assertIsNot(first.talk, second.talk)
+                second.talk.asks.append(("Bash make", None))
+                first.update()
+                self.assertIn("Claude 2 !", [b.cget("text") for b in first.tabs.winfo_children()])
+                first.pick(("claude", 2))  # 다른 창에 떠 있으면 이 창은 그대로
+                self.assertEqual(first.session, ("claude", 1))
+                second.talk.asks.clear()
+                app.remove_session("내 PC", 2, ("claude", 2))
+                self.assertEqual(app.work, [first])
+                self.assertEqual(app.sessions_of("내 PC", 2), [("claude", 1), ("codex", 1)])
             finally:
                 app.quit()
 
