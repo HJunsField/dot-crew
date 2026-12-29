@@ -115,8 +115,8 @@ def why_not(s):
     """이 세션에 지금 글을 넣을 수 없는 까닭의 이름. 넣을 수 있으면 ""."""
     if s is not None and s.state in ("lost", "unknown"):
         return s.state
-    if s is not None and s.block == "codex":  # 허락을 기다릴 때도 기록에는 "일하는 중"이라 그때도 막힌다
-        return "busy" if s.state == "busy" else ""
+    if s is not None and s.block.startswith("codex"):
+        return s.state if s.state in ("busy", "waiting") else ""
     if s is None or not s.pid:
         return "ended"
     return s.block or (s.state if s.state in WHY_NOT else "")
@@ -134,10 +134,10 @@ def send(node, pid, text, talk=""):
 
     성공은 "눌렀다"는 뜻이다. 정말 일하기 시작했는지는 상태를 보고 안다. node가 None이면 이 PC의 세션이다.
     """
-    if talk.startswith(codex.MARK):  # 이 PC의 Codex. 화면에 글을 치지 않고 Codex의 대기열에 넣는다
-        return codex.queue(talk, clean(text))
     data = clean(text).encode("utf-8")
     try:
+        if talk.startswith(codex.MARK):  # Codex는 화면에 글을 치지 않고 대기열에 넣는다
+            return codex.queue(talk, clean(text), node)
         if node:
             answer = node.run(SCRIPT, str(int(pid)), str(len(data)), data=data)
         elif os.name != "nt":  # 리눅스의 이 PC. 노드에서 돌리는 것과 같은 스크립트를 여기서 돌린다

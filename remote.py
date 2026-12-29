@@ -8,11 +8,13 @@ import os
 import shlex
 import sys
 import threading
+import time
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "libs"))  # INSTALL.md대로 깐 곳
 
 import asyncssh  # noqa: E402
 
+import codex  # noqa: E402
 import sessions  # noqa: E402
 from sessions import TIMEOUT, ProbeError  # noqa: E402
 
@@ -20,6 +22,7 @@ CONNECT = dict(known_hosts=os.path.expanduser("~/.ssh/known_hosts"), password_au
                host_based_auth=False, gss_auth=False, connect_timeout=5, login_timeout=10,
                keepalive_interval=4, keepalive_count_max=2)
 # SSH로 들어가면 로그인 설정을 읽지 않아 claude를 못 찾을 수 있다. 흔한 자리를 더해 준다.
+CODEX_EVERY = 3  # 초. 노드의 Codex는 python3를 켜서 보므로 이보다 자주 묻지 않는다
 PATH = 'PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"; '
 
 # 한 줄 받을 때마다 상태 한 벌을 답한다.
@@ -91,12 +94,25 @@ class Node:
     def __init__(self, machine, address):
         self.machine, self.address = machine, address
         self.connection = self.shell = None
+        self.others, self.others_at = [], 0.0  # 마지막으로 본 Codex 세션들
         self.door = asyncio.Lock()  # 두 스레드가 함께 접속하지 않게
 
     def ask(self):
         """세션 목록. 읽지 못하면 접속을 닫고 ProbeError. 다음에 부르면 다시 잇는다."""
         text, code, notes = wait(self._ask(), TIMEOUT)
-        return sessions.parse(self.machine, text, code, notes)
+        others = self._codex()
+        if others and code == 127:  # Codex만 쓰는 노드
+            return others
+        return sessions.parse(self.machine, text, code, notes) + others
+
+    def _codex(self):
+        if time.monotonic() - self.others_at >= CODEX_EVERY:
+            try:
+                self.others = codex.look(self.machine, self)
+            except (ProbeError, TimeoutError, OSError, ValueError, KeyError, TypeError):
+                pass  # python3가 없거나 답이 이상하면 앞의 것을 둔다. 접속 문제는 claude 쪽이 알린다
+            self.others_at = time.monotonic()
+        return self.others
 
     def run(self, script, *args, data=b""):
         """스크립트 하나를 돌리고 찍은 글을 돌려준다. script는 이 프로그램에 적힌 것만 넘긴다.

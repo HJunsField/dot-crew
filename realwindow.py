@@ -1,12 +1,14 @@
 """진짜 Claude 창을 연다. 이 PC의 세션은 그 창을 앞으로, tmux 세션은 새 터미널에서 ssh로 붙는다."""
 import ctypes
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 from ctypes import wintypes
 
+import codex
 import sessions
 
 NEW_CONSOLE = 0x10
@@ -48,6 +50,24 @@ def open_tmux(address, pid, startup=None):
     """새 터미널에서 그 tmux 칸에 붙는다. address가 없으면 이 PC(리눅스)의 tmux다."""
     attach = ["sh", "-c", ATTACH, "dot-cat", str(int(pid))]
     command = ["ssh", "-t", "--", address, shlex.join(attach)] if address else attach
+    return _terminal(command, startup)
+
+
+def open_codex(address, talk):
+    """새 터미널에서 codex resume으로 같은 대화를 연다. 백그라운드 서버가 쥔 세션에만 쓴다."""
+    talk = talk[len(codex.MARK):] if talk.startswith(codex.MARK) else talk
+    if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z-]*", talk):
+        raise OSError("모르는 세션 번호")
+    if address:
+        inside = 'PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"; exec codex resume "$1"'
+        return _terminal(["ssh", "-t", "--", address, shlex.join(["sh", "-c", inside, "dot-cat", talk])])
+    start = codex.command()
+    if not start:
+        raise OSError("codex를 찾지 못했어요")
+    return _terminal(start + ["resume", talk])
+
+
+def _terminal(command, startup=None):
     if WINDOWS:
         return subprocess.Popen(command, creationflags=NEW_CONSOLE, startupinfo=startup)
     for terminal, option in TERMINALS:

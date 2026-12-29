@@ -58,6 +58,10 @@ def record(kind, text, **more):
 async def serve(process):
     kind, command = process.get_extra_info("username"), process.command
     out = process.stdout
+    if "exec python3 -c" in command:          # Codex 보기. 이 가짜 노드에는 Codex가 없다
+        out.write("{}\n" if process.channel.get_encoding()[0] else b"{}\n")
+        process.exit(0)
+        return
     if "while [ -n" not in command:            # 답 읽기나 글 넣기
         if kind == "noanswer":
             await asyncio.sleep(60)

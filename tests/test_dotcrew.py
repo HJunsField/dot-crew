@@ -1,6 +1,7 @@
 """python -m unittest discover tests"""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -17,6 +18,7 @@ import config  # noqa: E402
 import fake_node  # noqa: E402
 import helpwindow  # noqa: E402
 import hooks  # noqa: E402
+import realwindow  # noqa: E402
 import remote  # noqa: E402
 import sender  # noqa: E402
 import sessions  # noqa: E402
@@ -466,6 +468,44 @@ class CodexSendTest(unittest.TestCase):
                 self.assertEqual(codex.command(), [paths["node"], script])
                 os.remove(script)
                 self.assertIsNone(codex.command())
+
+
+class CodexNodeTest(unittest.TestCase):
+    """노드에 보내는 것과 같은 방법(python3 -c)으로 이 파일을 돌려 본다."""
+
+    class Node:
+        def __init__(self, folder):
+            self.folder, self.calls = folder, []
+
+        def run(self, script, source, verb, talk, data=b""):
+            self.calls.append((script, verb, talk, data))
+            done = subprocess.run([sys.executable, "-c", source, verb, talk], input=data, stdout=subprocess.PIPE,
+                                  env=dict(os.environ, CODEX_HOME=self.folder, PATH=""), timeout=20)
+            return done.stdout.decode("utf-8")
+
+    def test_look_read_and_queue(self):
+        with tempfile.TemporaryDirectory() as folder:
+            day = os.path.join(folder, "sessions", "2026", "01", "02")
+            os.makedirs(day)
+            lines = [{"type": "session_meta", "payload": {"id": "abc", "cwd": "/w/app", "source": "cli"}},
+                     {"type": "event_msg", "timestamp": "2026-01-02T03:04:05.000Z",
+                      "payload": {"type": "task_complete", "last_agent_message": "끝 🙂"}}]
+            with open(os.path.join(day, "rollout-x-abc.jsonl"), "w", encoding="utf-8") as f:
+                f.write("".join(json.dumps(x) + "\n" for x in lines))
+            node = self.Node(folder)
+            (session,) = codex.look("vm", node)
+            self.assertEqual((session.machine, session.state, session.cwd, session.talk, session.block),
+                             ("vm", "idle", "/w/app", "codex:abc", "codex-solo"))
+            self.assertEqual([text for text, _ in answers.read(session.talk, node).answers], ["끝 🙂"])
+            self.assertEqual(sender.send(node, 0, "해 줘; rm -rf /", session.talk), "no-codex")
+            self.assertEqual(node.calls[-1][1:], ("queue", "abc", "해 줘; rm -rf /".encode()))
+            self.assertNotIn("rm -rf", node.calls[-1][0])
+
+    def test_waiting_blocks_sending_and_real_window_takes_only_ids(self):
+        waiting = Session("pc", "codex:abc", "waiting", "/w", block="codex", talk="codex:abc")
+        self.assertEqual(sender.why_not(waiting), "waiting")
+        with self.assertRaises(OSError):
+            realwindow.open_codex(None, "codex:--last; x")
 
 
 class CodexTest(unittest.TestCase):

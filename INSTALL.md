@@ -105,7 +105,7 @@ claude agents --json
 
 ### Codex도 쓴다면
 
-설치할 것이 더 없습니다. 이 PC에서 [Codex CLI](https://github.com/openai/codex)를 켜고 말을 걸면 `· Codex` 캐릭터가 나타납니다.
+설치할 것이 더 없습니다. 이 PC나 노드에서 [Codex CLI](https://github.com/openai/codex)를 켜고 말을 걸면 `· Codex` 캐릭터가 나타납니다.
 Codex만 쓰는 PC라면 4단계의 Claude Code 설치는 건너뛰어도 됩니다. 되는 것과 안 되는 것은 [README의 Codex](README.md#codex)를 보세요.
 
 ## 5. 켜기

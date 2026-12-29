@@ -259,8 +259,14 @@ class CatWindow:
 
     def open_real(self):
         s = self.session()
-        if s is not None and s.block == "codex":
-            self.note.config(text="Codex 창은 여기서 열 수 없어요. 작업 표시줄에서 직접 여세요.")
+        if s is not None and s.block == "codex" and s.state != "lost":
+            try:
+                realwindow.open_codex(self.node.address if self.node else None, s.talk)
+                self.note.config(text="새 터미널에서 같은 대화를 열고 있어요.")
+            except OSError:
+                self.note.config(text="codex나 터미널을 찾지 못해 열 수 없어요.")
+        elif s is not None and s.block == "codex-solo":
+            self.note.config(text="백그라운드 서버 없이 도는 Codex예요. 그 창을 직접 여세요.")
         elif s is None or s.state == "lost" or not s.pid:
             self.note.config(text="지금은 그 창을 열 수 없어요. 끝났거나 연결이 끊겼어요.")
         elif s.block == "background":

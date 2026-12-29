@@ -225,7 +225,7 @@ class Tracker:
         before, self.cats = self.cats, {}
         for s in sessions:
             old = before.get(s.key)
-            if s.pid == 0 and s.block != "codex" and s.state in ("idle", "stopped") and (old is None or old.state == "idle"):
+            if s.pid == 0 and not s.block.startswith("codex") and s.state in ("idle", "stopped") and (old is None or old.state == "idle"):
                 continue  # 예전에 끝난 백그라운드 세션은 보여 주지 않는다
             s = self._with_hook(s, old) if s.turn or s.key in self.turns else self._without_hook(s, old)
             if s.state == "idle" and s.key in self.done:
@@ -316,7 +316,7 @@ def folder_names(sessions):
         twins = sorted(o.key for o in sessions if o.machine == s.machine and parts[id(o)] == mine)
         if name and len(twins) > 1:
             name += f" #{twins.index(s.key) + 1}"
-        if s.block == "codex":
+        if s.block.startswith("codex"):
             name += " · Codex"
         names[s.machine, s.key] = name
     return names

@@ -352,7 +352,7 @@ class App:
             elif now > until:
                 s = self.trackers[id[0]].cats.get(id[1])
                 why = "no-answer" if s is None or s.state in ("lost", "unknown") else "no-start"
-                self.give_up(id, "codex-queued" if s is not None and s.block == "codex" else why, words)
+                self.give_up(id, "codex-queued" if s is not None and s.block.startswith("codex") else why, words)
             else:
                 self.watchers[id[0]].wake.set()  # 확인하는 동안만 자주 읽는다
 

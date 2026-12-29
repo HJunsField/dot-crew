@@ -60,12 +60,13 @@ GUIDE = [
             ("tmux 안에서 켜야 창에서 글을 넣을 수 있습니다. (sudo apt install -y tmux)", "tmux new -s work claude"),
         ],
     }),
-    ("Codex 연결", "이 PC만", [
-        ("상태 보기, 마지막 답 읽기와 복사, 글 넣기가 됩니다.", None),
-        ("진짜 창 열기, 허락 대기 표시, 노드의 Codex는 안 됩니다.", None),
+    ("Codex 연결", "이 PC · 노드", [
+        ("상태, 허락 대기, 답 읽기와 복사, 글 넣기, 진짜 창 열기가 됩니다.", None),
+        ("허락 대기와 진짜 창 열기는 codex를 --no-daemon으로 켜면 안 됩니다.", None),
+        ("노드의 Codex: 노드에 python3와 codex가 있으면 같이 나옵니다.", None),
         ("창을 끈 Codex 세션에도 글이 맡겨지고, 뒤에서 실행되거나 다음에 이을 때 실행될 수 있습니다.", None),
         ("설치합니다. Node.js가 있어야 합니다.", "npm install -g @openai/codex"),
-        ("켜고 로그인한 뒤 말을 겁니다. 이 PC의 세션만 나옵니다.", "codex"),
+        ("켜고 로그인한 뒤 말을 겁니다. 노드에서도 같습니다.", "codex"),
     ]),
     ("노드 준비: 노드가 Linux", "노드에서", [
         ("Ubuntu / Debian: 필요한 것을 깝니다.", NODE_NEEDS),

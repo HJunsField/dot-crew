@@ -50,7 +50,7 @@ def read(session_id, node=None):
     """node가 None이면 이 PC에서 읽는다."""
     if (session_id or "").startswith("codex:"):
         import codex  # codex가 이 파일을 읽어서, 여기서 부른다
-        return codex.read(session_id)
+        return codex.read(session_id, node)
     if not re.fullmatch(r"[0-9A-Za-z-]+", session_id or ""):
         raise Unreadable("세션 번호가 없어요")
     for size in SIZES:
