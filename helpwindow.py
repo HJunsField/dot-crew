@@ -7,6 +7,7 @@ import shlex
 import tkinter as tk
 
 import config
+import style
 from connect import INSTALL
 from style import ACCENT, CARD, CODE, CODE_FONT, FAINT, FONT, GREEN, INK, LINE, PAPER, button
 
@@ -44,7 +45,7 @@ GUIDE = [
             ("linux", INSTALL["claude", False], INSTALL["codex", False]))
     }),
     ("노드 연결", "다른 컴퓨터", [
-        ("창 위 [+]에 사용자이름@주소를 넣고 [연결]. 앞부분은 미리 채워져 있습니다. 처음이면 뜨는 터미널에 yes와 비밀번호를 칩니다.", "{address}"),
+        ("창 위 [+]에 사용자이름@주소를 넣고 [연결].  처음이면 뜨는 터미널에 yes와 비밀번호를 칩니다.", "{address}"),
         ("목록의 [설정]에서 이름, 주소, 작업 폴더를 바꾸고, [Claude 연결] / [Codex 연결]로 그 폴더에서 켭니다. 없으면 깔아 줍니다.", None),
         ("직접 켤 때: tmux 안에서 켜야 창에서 글을 넣을 수 있습니다. Ctrl+B, D로 나옵니다.",
          "tmux new -s work -c {work} claude"),
@@ -184,7 +185,7 @@ class HelpWindow:
         y = max(0, min(parent.winfo_y(), parent.winfo_screenheight() - height - px(60)))
         self.root.geometry(f"{width}x{height}+{x}+{y}")
         self.root.minsize(px(340), px(300))
-        self.root.attributes("-topmost", True)  # 캐릭터 창이 늘 위라서, 그 밑에 깔리지 않게
+        style.front(self.root)  # 캐릭터 창이 늘 위라서, 그 밑에 깔리지 않게
         self.typed = {key: tk.StringVar(master=self.root, value=HERE if key == "folder" else "")
                       for key, _, _ in FIELDS}
         for key, value in first_node().items():

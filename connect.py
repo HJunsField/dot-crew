@@ -31,13 +31,6 @@ def my_address():
         return ""
 
 
-def address_start(nodes):
-    """[+]의 주소 칸에 미리 적을 앞부분. 더해 둔 마지막 노드(없으면 이 PC)의 사용자와 네트워크. "me@192.168.0." """
-    last = nodes[-1]["ssh"] if nodes else my_address()
-    match = re.fullmatch(r"((?:[^@]+@)?(?:\d{1,3}\.){3})\d{1,3}", last)
-    return match.group(1) if match else ""
-
-
 def ssh_hosts(path=""):
     """~/.ssh/config에 적어 둔 컴퓨터 이름들. *나 ?가 든 것은 뺀다."""
     names = []

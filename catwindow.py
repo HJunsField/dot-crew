@@ -61,12 +61,13 @@ class CatWindow:
         self.root.bind("<Escape>", lambda _: self.close())
         self.load()
         self.refresh()
+        style.front(self.root)
 
     # ---- 화면 조각 ----
 
     def label(self, size=9, bold=False, bg=PAPER, side="top"):
-        made = tk.Label(self.root, bg=bg, fg=INK, font=(FONT, size, "bold" if bold else "normal"), anchor="w",
-                        justify="left")
+        made = style.Note(self.root, bg=bg, fg=INK, font=(FONT, size, "bold" if bold else "normal"), anchor="w",
+                          justify="left")
         made.pack(fill="x", side=side)
         return made
 
@@ -334,14 +335,13 @@ class NodeWindow:
         self.root.title(f"{s.machine} 연결")
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.bind("<Escape>", lambda _: self.close())
-        self.root.attributes("-topmost", True)
         x, y = max(0, app.root.winfo_x() - app.px(392)), app.root.winfo_y()
         self.root.geometry(f"+{x}+{y}")
 
         def label(size, color, bold=False):
             made = tk.Label(self.root, bg=PAPER, fg=color, font=(FONT, size, "bold" if bold else "normal"),
                             anchor="w", justify="left", wraplength=app.px(350))
-            made.pack(fill="x", pady=2)
+            made.pack(fill="x", pady=1)
             return made
         self.title, self.how = label(10, INK, True), label(9, INK)
         row = tk.Frame(self.root, bg=PAPER)
@@ -350,8 +350,10 @@ class NodeWindow:
                         for tool, name in (("claude", "Claude"), ("codex", "Codex"))]
         for made in self.buttons:
             made.pack(side="left", padx=(0, 6))
-        self.note = label(8, FAINT)
+        self.note = style.Note(self.root, bg=PAPER, fg=FAINT, font=(FONT, 8), anchor="w")
+        self.note.pack(fill="x")
         self.refresh()
+        style.front(self.root)
 
     def refresh(self):
         s = self.app.trackers[self.id[0]].cats.get(self.id[1])

@@ -13,3 +13,40 @@ def button(parent, text, command, primary=False, size=9, **more):
     return tk.Button(parent, text=text, command=command, bg=ACCENT if primary else CODE, fg=INK, font=(FONT, size),
                      relief="flat", bd=0, highlightthickness=0, activebackground=ACCENT, activeforeground=INK,
                      disabledforeground="#b9aeb2", cursor="hand2", **more)
+
+
+class Note(tk.Label):
+    """알림 한 줄. 글이 없으면 자리를 차지하지 않는다. 글이 생기면 처음 놓은 자리에 다시 나온다."""
+
+    def __init__(self, parent, **options):
+        self.holder = tk.Frame(parent, bg=PAPER)  # 자리를 지키는 틀
+        super().__init__(self.holder, **options)
+
+    def pack(self, **options):
+        self.holder.pack(**options)
+        self._show()
+
+    def config(self, **options):
+        super().config(**options)
+        if "text" in options:
+            self._show()
+
+    def _show(self):
+        if self["text"]:
+            tk.Label.pack(self, fill="x")
+        else:
+            self.pack_forget()
+            self.holder.config(height=1)  # 비운 틀은 스스로 줄지 않는다
+
+
+def front(window):
+    """지금 켠 창을 맨 앞에. 누르거나 끌어 옮길 때도 다른 창 밑에 깔리지 않게 한다."""
+    window.attributes("-topmost", True)
+    window.bind("<FocusIn>", lambda _: window.lift())
+    window.bind("<Button-1>", lambda _: window.lift(), add="+")
+    raise_window(window)
+
+
+def raise_window(window):
+    window.lift()
+    window.focus_force()

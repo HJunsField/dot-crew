@@ -19,6 +19,7 @@ import catwindow  # noqa: E402
 import codex  # noqa: E402
 import config  # noqa: E402
 import connect  # noqa: E402
+import style  # noqa: E402
 import fake_node  # noqa: E402
 import helpwindow  # noqa: E402
 import hooks  # noqa: E402
@@ -466,9 +467,7 @@ class ConnectTest(unittest.TestCase):
             self.assertIn("-s claude-api claude", connect.command("claude", "/w/api")[-1])
             self.assertIn("-s claude-my-lab claude", connect.command("claude", "/w/my lab")[-1])
 
-    def test_address_start_and_ssh_hosts(self):
-        self.assertEqual(connect.address_start([{"ssh": "root@192.168.111.100"}]), "root@192.168.111.")
-        self.assertEqual(connect.address_start([{"ssh": "my-server"}]), "")
+    def test_ssh_hosts(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "config")
             with open(path, "w") as f:
@@ -539,6 +538,27 @@ class NodeStartTest(unittest.TestCase):
         out = self.run_start("n\n")
         self.assertIn("설치할까요", out)
         self.assertNotIn("TMUX", out)
+
+
+class NoteTest(unittest.TestCase):
+    def test_empty_note_takes_no_space_and_comes_back_in_place(self):
+        root = tk.Tk()
+        try:
+            note = style.Note(root, text="")
+            note.pack(fill="x")
+            below = tk.Label(root, text="아래")
+            below.pack()
+            root.update()
+            empty = below.winfo_y()
+            for _ in range(2):
+                note.config(text="알림")
+                root.update()
+                self.assertGreater(below.winfo_y(), empty + 5)
+                note.config(text="")
+                root.update()
+                self.assertLessEqual(below.winfo_y(), empty + 1)
+        finally:
+            root.destroy()
 
 
 class SetupNodeTest(unittest.TestCase):

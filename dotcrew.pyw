@@ -125,8 +125,8 @@ class App:
         bar = tk.Frame(self.root, bg=PAPER)
         bar.pack(fill="x")
         self.summary = tk.Label(bar, bg=PAPER, fg=FAINT, font=(FONT, 9), anchor="w", text="캐릭터를 부르는 중…")
-        style.button(bar, "+", lambda: NodeForm(self), size=8, width=2).pack(side="right")
-        self.help = None
+        style.button(bar, "+", self.show_nodes, size=8, width=2).pack(side="right")
+        self.help = self.nodes = None
         style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
         self.shelf = tk.Frame(self.root, bg=PAPER)  # 캐릭터가 앉는 자리
@@ -147,7 +147,7 @@ class App:
         self.canvas.bind("<Control-Button-4>", lambda _: self.zoom(1))
         self.canvas.bind("<Control-Button-5>", lambda _: self.zoom(-1))
 
-        self.root.attributes("-topmost", True)  # 늘 다른 창 위에
+        style.front(self.root)  # 늘 다른 창 위에
         self.icon = tk.PhotoImage(master=self.root, file=sprites.ICON)
         self.root.iconphoto(True, self.icon)
         self.root.update()
@@ -218,9 +218,15 @@ class App:
             messagebox.showinfo("dot-crew", f"설치가 끝나면 [{'Claude' if tool == 'claude' else 'Codex'} 연결]을 "
                                             "한 번 더 누르세요. 켜지면 로그인하면 돼요.", parent=self.root)
 
+    def show_nodes(self):
+        if self.nodes and self.nodes.root.winfo_exists():
+            style.raise_window(self.nodes.root)
+        else:
+            self.nodes = NodeForm(self)
+
     def show_help(self, section=""):
         if self.help and self.help.root.winfo_exists():
-            self.help.root.lift()
+            style.raise_window(self.help.root)
         else:
             self.help = HelpWindow(self.root, self.px)
         if section:
@@ -525,7 +531,7 @@ class App:
         if self.failed(id):
             del self.marks[id]
         if id in self.windows:
-            self.windows[id].root.lift()
+            style.raise_window(self.windows[id].root)
             self.windows[id].load()
         else:
             # key가 ""인 캐릭터는 세션이 아니라 "못 읽었다"는 자리다. 답 칸 대신 연결 단추를 보여 준다
@@ -556,8 +562,6 @@ class NodeForm:
             nodes = config.load().get("vms", [])
         except config.ConfigError:
             nodes = []
-        self.field.insert(0, connect.address_start(nodes))  # 마지막 숫자만 치면 되게
-        self.field.icursor("end")
         taken = {node["ssh"] for node in nodes}
         known = [name for name in connect.ssh_hosts() if name not in taken and config.ADDRESS.fullmatch(name)][:4]
         if known:  # ~/.ssh/config에 적어 둔 컴퓨터는 누르면 채워진다
@@ -567,19 +571,21 @@ class NodeForm:
                 style.button(picks, name, lambda name=name: self.pick(name), size=8).pack(side="left", padx=(0, 4))
         self.button = style.button(self.root, "연결", self.start, primary=True)
         self.button.pack(anchor="w")
-        self.note = tk.Label(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
+        self.note = style.Note(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
                              wraplength=app.px(290))
         self.note.pack(fill="x")
         self.field.focus_set()
         self.root.bind("<Escape>", lambda _: self.root.destroy())
+        style.front(self.root)
+        self.field.focus_set()
         guide = tk.Frame(self.root, bg=PAPER)
-        guide.pack(fill="x", pady=(8, 0))
+        guide.pack(fill="x", pady=(4, 0))
         tk.Label(guide, text="노드에서 SSH 여는 법:", bg=PAPER, fg=INK, font=(FONT, 9)).pack(side="left")
         for text, title in ("리눅스", "노드 준비: 노드가 Linux"), ("Windows", "노드 준비: 노드가 Windows"):
             style.button(guide, text, lambda title=title: self.app.show_help(title), size=8).pack(side="left",
                                                                                                  padx=(4, 0))
         self.list = tk.Frame(self.root, bg=PAPER)
-        self.list.pack(fill="x", pady=(8, 0))
+        self.list.pack(fill="x", pady=(4, 0))
         self.show_nodes()
 
     def show_nodes(self):
@@ -684,7 +690,6 @@ class NodeSettings:
         self.old = node
         self.root = tk.Toplevel(form.root, bg=PAPER, padx=10, pady=8)
         self.root.title(f"{node['name']} 설정")
-        self.root.attributes("-topmost", True)
         self.root.geometry(f"+{form.root.winfo_x()}+{form.root.winfo_y()}")  # 노드 창 위에
         self.fields = {}
         where = "작업 폴더 (자동으로 채워져 있어요)" if self.local else "작업 폴더 (비우면 ~)"
@@ -694,13 +699,19 @@ class NodeSettings:
             tk.Label(self.root, text=label, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w").pack(fill="x")
             field = self.fields[key] = tk.Entry(self.root, font=(FONT, 10), width=30)
             field.insert(0, node.get(key, "") or (self.auto if self.local and key == "folder" else ""))
-            field.pack(fill="x", pady=(0, 6))
+            field.pack(fill="x", pady=(0, 4))
             field.bind("<Return>", lambda _: self.save())
+            if self.local and key == "folder":  # 칸 옆에 둔다. 따로 줄을 쓰지 않는다
+                line = tk.Frame(self.root, bg=PAPER)
+                line.pack(fill="x", pady=(0, 4), before=field)
+                style.button(line, "찾기", self.browse, size=8).pack(side="right", padx=(4, 0))
+                field.pack_forget()
+                field.pack(in_=line, fill="x", expand=True)
+                field.lift()
         if self.local:
-            style.button(self.root, "폴더 찾기", self.browse, size=8).pack(anchor="e", pady=(0, 6))
             mine = connect.my_address()
             line = tk.Frame(self.root, bg=PAPER)
-            line.pack(fill="x", pady=(0, 8))
+            line.pack(fill="x", pady=(0, 4))
             tk.Label(line, text=f"이 PC의 주소: {mine or '네트워크에 연결돼 있지 않아요'}", bg=PAPER, fg=FAINT,
                      font=(FONT, 8), anchor="w").pack(side="left")
             if mine:
@@ -712,10 +723,11 @@ class NodeSettings:
             style.button(row, text, command, primary=text == "저장").pack(side="left", padx=(0, 4))
         if not self.local:
             style.button(row, "삭제", self.delete).pack(side="right")
-        self.note = tk.Label(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
+        self.note = style.Note(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
                              wraplength=self.app.px(290))
         self.note.pack(fill="x")
         self.root.bind("<Escape>", lambda _: self.root.destroy())
+        style.front(self.root)
 
     def copy(self, text):
         self.root.clipboard_clear()
