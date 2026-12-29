@@ -75,9 +75,42 @@ def update_local(new, path=None):
     """이 PC의 이름과 작업 폴더."""
     path = path or CONFIG
     config = load(path)
+    old = config.get("local", {}).get("name", "내 PC")
     config["local"] = dict(config.get("local", {}), **new)
+    if config["local"].get("name", "내 PC") != old:
+        _move_jobs(config, old, config["local"]["name"])
     check(config)
     save(path, config)
+
+
+def load_jobs(machine, path=None):
+    """그 PC의 작업 아바타들. {번호: {"name": 이름, "folder": 폴더}}. 1번은 늘 있다."""
+    jobs = {1: {}}
+    try:
+        for number, job in load(path or CONFIG).get("jobs", {}).get(machine, {}).items():
+            jobs[int(number)] = {k: v for k, v in job.items() if k in ("name", "folder") and isinstance(v, str)}
+    except (ConfigError, AttributeError, ValueError):
+        pass  # 손으로 고치다 틀렸으면 1번만
+    return dict(sorted(jobs.items()))
+
+
+def save_job(machine, number, data, path=None):
+    """작업 아바타 하나를 적는다. data가 None이면 지운다."""
+    path = path or CONFIG
+    config = load(path)
+    jobs = config.setdefault("jobs", {}).setdefault(machine, {})
+    if data is None:
+        jobs.pop(str(number), None)
+    else:
+        jobs[str(number)] = dict(jobs.get(str(number), {}), **data)
+    save(path, config)
+
+
+def _move_jobs(config, old, new):
+    """PC 이름이 바뀌거나(new) 지워질 때(None) 작업 아바타도 따라간다."""
+    jobs = config.get("jobs", {}).pop(old, None)
+    if jobs and new:
+        config["jobs"][new] = jobs
 
 
 def update_node(old, new, path=None):
@@ -90,8 +123,11 @@ def update_node(old, new, path=None):
         raise ConfigError(f"{old} 노드가 config.json에 없어요.")
     if new is None:
         del vms[spot]
+        _move_jobs(config, old, None)
     else:
         vms[spot] = dict(vms[spot], **new)
+        if vms[spot]["name"] != old:
+            _move_jobs(config, old, vms[spot]["name"])
     check(config)
     save(path, config)
 

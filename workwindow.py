@@ -1,6 +1,6 @@
 """작업 창: PC 하나에 Claude 칸과 Codex 칸. 지시를 쓰면 그 PC에서 하고 답이 여기 나온다."""
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 
 import config
 import connect
@@ -14,13 +14,14 @@ LOOK = {"me": ("나", "me"), "answer": ("", "answer"), "tool": ("  · ", "tool")
 
 
 class WorkWindow:
-    def __init__(self, app, machine):
-        self.app, self.machine = app, machine
+    def __init__(self, app, machine, number=1):
+        self.app, self.machine, self.number = app, machine, number
+        self.job = config.load_jobs(machine).get(number, {})
         self.address = app.watchers[machine].address
         self.tool, self.shown, self.round, self.confirmed = "claude", 0, 0, set()
         self.drafts, self.modes = {}, {tool: tasks.DEFAULT_MODE for tool in tasks.MODES}
         self.root = tk.Toplevel(app.root, bg=PAPER, padx=8, pady=6)
-        self.root.title(f"{machine} 작업")
+        self.title()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.bind("<Escape>", lambda _: self.close())
 
@@ -30,6 +31,10 @@ class WorkWindow:
             made = self.tabs[tool] = style.button(top, tool.capitalize(), lambda tool=tool: self.show(tool))
             made.pack(side="left", padx=(0, 2))
         style.button(top, "새 대화", self.clear, size=8).pack(side="right")
+        if number > 1:
+            style.button(top, "삭제", self.remove, size=8).pack(side="right", padx=4)
+        style.button(top, "이름", self.rename, size=8).pack(side="right", padx=(4, 0) if number == 1 else 0)
+        style.button(top, "+ 아바타", self.add, size=8).pack(side="right", padx=4)
 
         line = self.row()
         tk.Label(line, text="폴더", bg=PAPER, fg=INK, font=(FONT, 9)).pack(side="left")
@@ -84,11 +89,44 @@ class WorkWindow:
         y = max(top_, min(app.root.winfo_y(), bottom_ - height - px(40)))
         self.root.geometry(f"{width}x{height}+{x}+{y}")
         self.root.minsize(px(380), px(360))
-        busy = [t for t in tasks.MODES if (m := app.talks.get((machine, self.address, t))) and (m.asks or m.running)]
+        busy = [t for t in tasks.MODES if (m := app.talks.get((machine, self.address, t, number))) and (m.asks or m.running)]
         self.show(busy[0] if busy else "claude")
         style.front(self.root)
         self.input.focus_set()
         self.tick()
+
+    def title(self):
+        name = self.job.get("name") or (f"작업 {self.number}" if self.number > 1 else "작업")
+        self.root.title(f"{self.machine} · {name}")
+
+    def ask_name(self, question, start=""):
+        name = simpledialog.askstring("dot-crew", question, initialvalue=start, parent=self.root)
+        return None if name is None else name.strip()[:20]
+
+    def add(self):
+        name = self.ask_name("새 아바타의 이름 (예: 웹, 테스트)", f"작업 {max(config.load_jobs(self.machine)) + 1}")
+        if name is not None:
+            self.save(lambda: self.app.add_job(self.machine, name))
+
+    def rename(self):
+        name = self.ask_name("이 아바타의 이름", self.job.get("name", ""))
+        if name is not None and self.save(lambda: config.save_job(self.machine, self.number, {"name": name})):
+            self.job["name"] = name
+            self.title()
+            self.app.layout = None
+
+    def remove(self):
+        if messagebox.askyesno("dot-crew", "이 아바타를 지울까요? 대화도 사라지고, 하던 일은 멈춰요.", parent=self.root):
+            self.save(lambda: self.app.remove_job(self.machine, self.number))
+
+    def save(self, write):
+        """config.json에 적는다. 못 적으면 알린다."""
+        try:
+            write()
+            return True
+        except (config.ConfigError, OSError) as error:
+            messagebox.showerror("dot-crew", str(error), parent=self.root)
+            return False
 
     def row(self, side="top"):
         made = tk.Frame(self.root, bg=PAPER)
@@ -96,6 +134,8 @@ class WorkWindow:
         return made
 
     def first_folder(self):
+        if self.job.get("folder"):
+            return self.job["folder"]
         if not self.address:
             return self.app.local_folder() or self.app.auto_folder()
         try:
@@ -106,7 +146,7 @@ class WorkWindow:
 
     @property
     def talk(self):
-        key = self.machine, self.address, self.tool
+        key = self.machine, self.address, self.tool, self.number
         if key not in self.app.talks:
             self.app.talks[key] = tasks.Talk(self.tool, self.address)
         return self.app.talks[key]
@@ -187,6 +227,10 @@ class WorkWindow:
         if self.talk.send(self.input.get("1.0", "end-1c"), self.folder.get(), self.mode.get()):
             self.input.delete("1.0", "end")
             self.update()
+            folder = self.folder.get().strip()
+            if folder != self.job.get("folder"):  # 아바타마다 폴더를 기억한다
+                self.job["folder"] = folder
+                self.save(lambda: config.save_job(self.machine, self.number, {"folder": folder}))
 
     def answer(self, yes):
         self.talk.answer(yes)
@@ -211,5 +255,5 @@ class WorkWindow:
             messagebox.showerror("dot-crew", "ssh나 터미널을 찾지 못해 열 수 없어요.", parent=self.root)
 
     def close(self):
-        self.app.work.pop(self.machine, None)
+        self.app.work.pop((self.machine, self.number), None)
         self.root.destroy()

@@ -691,6 +691,48 @@ class LocalTaskTest(unittest.TestCase):
                 self.assertEqual(json.loads(f.read())["message"]["content"], "안녕; 'x'")
 
 
+class JobTest(unittest.TestCase):
+    def test_avatars_are_saved_and_follow_their_pc(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.json")
+            config.save(path, {"vms": [{"name": "a", "ssh": "me@h"}]})
+            self.assertEqual(config.load_jobs("a", path), {1: {}})
+            config.save_job("a", 2, {"name": "웹"}, path)
+            config.save_job("a", 2, {"folder": "~/w"}, path)
+            self.assertEqual(config.load_jobs("a", path)[2], {"name": "웹", "folder": "~/w"})
+            config.update_node("a", {"name": "b"}, path)
+            self.assertEqual(config.load_jobs("b", path)[2]["name"], "웹")
+            config.save_job("b", 2, None, path)
+            self.assertEqual(config.load_jobs("b", path), {1: {}})
+            config.save_job("b", 3, {"name": "x"}, path)
+            config.update_node("b", None, path)
+            self.assertNotIn("b", config.load(path).get("jobs", {}))
+
+
+class AppTest(unittest.TestCase):
+    """본 창을 진짜로 띄운다. 세션 읽기와 알림은 막는다."""
+
+    def test_window_opens_with_an_avatar_for_each_job(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import demo
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "CONFIG", os.path.join(folder, "c.json")), \
+                mock.patch.object(config, "WINDOW", os.path.join(folder, "w.json")), \
+                mock.patch.object(sessions, "ask_here", lambda machine: []):
+            config.save(config.CONFIG, {})
+            config.save_job("내 PC", 2, {"name": "웹"})
+            app = demo.load_app().App({"vms": []})
+            try:
+                app.root.update()
+                text = [app.canvas.itemcget(i, "text") for i in app.canvas.find_all() if app.canvas.type(i) == "text"]
+                self.assertIn("웹", text)
+                self.assertEqual(text.count("✎ 작업 시키기"), 2)
+                app.open_work("내 PC", 2)
+                app.root.update()
+                self.assertEqual(app.work["내 PC", 2].root.title(), "내 PC · 웹")
+            finally:
+                app.quit()
+
+
 class SetupNodeTest(unittest.TestCase):
     def test_makes_a_key_and_sends_only_the_public_one(self):
         with tempfile.TemporaryDirectory() as home:

@@ -120,7 +120,7 @@ class App:
         self.summary = tk.Label(bar, bg=PAPER, fg=FAINT, font=(FONT, 9), anchor="w", text="캐릭터를 부르는 중…")
         style.button(bar, "+", self.show_nodes, size=8, width=2).pack(side="right")
         self.help = self.nodes = None
-        self.work, self.talks = {}, {}  # 열린 작업 창, (PC, 주소, 도구) → 대화
+        self.work, self.talks = {}, {}  # (PC, 번호) → 열린 작업 창, (PC, 주소, 도구, 번호) → 대화
         self.working = {}
         style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
@@ -234,24 +234,43 @@ class App:
         self.layout = None  # 세션이 없어도 새 PC의 캐릭터가 바로 보이게
 
     def working_now(self):
-        """작업 창에서 시킨 일이 도는 PC들. PC → "busy", 허락을 기다리면 "waiting"."""
+        """작업 창에서 시킨 일이 도는 아바타들. (PC, 번호) → "busy", 허락을 기다리면 "waiting"."""
         now = {}
-        for (machine, _, _), talk in self.talks.items():
+        for (machine, _, _, number), talk in self.talks.items():
             if talk.asks:
-                now[machine] = "waiting"
+                now[machine, number] = "waiting"
             elif talk.running:
-                now.setdefault(machine, "busy")
+                now.setdefault((machine, number), "busy")
         return now
 
-    def open_work(self, machine):
-        if machine in self.work:
-            style.raise_window(self.work[machine].root)
+    def open_work(self, machine, number=1):
+        if (machine, number) in self.work:
+            style.raise_window(self.work[machine, number].root)
         else:
-            self.work[machine] = WorkWindow(self, machine)
+            self.work[machine, number] = WorkWindow(self, machine, number)
+
+    def add_job(self, machine, name):
+        """그 PC에 작업 아바타를 하나 더 두고 작업 창을 연다."""
+        number = max(config.load_jobs(machine)) + 1
+        config.save_job(machine, number, {"name": name})
+        self.layout = None
+        self.open_work(machine, number)
+
+    def remove_job(self, machine, number):
+        for key in [k for k in self.talks if k[0] == machine and k[3] == number]:
+            self.talks.pop(key).stop()
+        if (machine, number) in self.work:
+            self.work[machine, number].close()
+        config.save_job(machine, number, None)
+        self.layout = None
 
     def remove_machine(self, name):
         self.watchers.pop(name).stop()
         del self.trackers[name]
+        for key in [k for k in self.talks if k[0] == name]:
+            self.talks.pop(key).stop()
+        for key in [k for k in self.work if k[0] == name]:
+            self.work[key].close()
         for id in [id for id in self.windows if id[0] == name]:
             self.windows[id].close()
         for kept in self.sending, self.marks, self.drafts:
@@ -476,12 +495,17 @@ class App:
         cats, c = sessions.in_order(self.cats()), self.canvas
         # PC마다 늘 캐릭터 하나가 맨 앞에 있다(내 PC가 처음). 누르면 작업 창
         before, self.working = self.working, self.working_now()
-        for name, state in self.working.items():
-            if state == "waiting" and before.get(name) != "waiting":
-                self.toaster.show(f"{name} 작업", "허락을 기다려요")
-        cats = [sessions.Session(name, PC, self.working.get(name, "idle"))
-                for name in self.watchers] + cats
-        self.names = sessions.folder_names(cats)
+        self.jobs = {(name, number): job for name in self.watchers for number, job in config.load_jobs(name).items()}
+        for (name, number), state in self.working.items():
+            if state == "waiting" and before.get((name, number)) != "waiting":
+                who = self.jobs.get((name, number), {}).get("name", "")
+                self.toaster.show(f"{name} · {who}" if who else f"{name} 작업", "허락을 기다려요")
+        self.names = sessions.folder_names(cats)  # 세션들의 이름. 아바타의 이름은 아래에서 더한다
+        mine = [sessions.Session(name, f"{PC}{number}", self.working.get((name, number), "idle"))
+                for name, number in self.jobs]
+        for card, id in zip(mine, self.jobs):
+            self.names[card.machine, card.key] = self.jobs[id].get("name") or (f"작업 {id[1]}" if id[1] > 1 else "")
+        cats = mine + cats
         c.delete("all")
         self.layout = []
         columns = max(1, c.winfo_width() // self.cell_w)
@@ -498,7 +522,7 @@ class App:
         if max(y, self.px(140)) != self.cats_h:
             self.cats_h = max(y, self.px(140))
             self.root.after_idle(self.settle)
-        count = {state: sum(s.state == state for s in cats if s.key != PC or s.state == "waiting")
+        count = {state: sum(s.state == state for s in cats if not s.key.startswith(PC) or s.state == "waiting")
                  for state in sessions.ORDER}
         self.summary.config(text=f"답변 대기 {count['waiting']} · 완료 {count['done']} · 일 중 {count['busy']}")
 
@@ -511,7 +535,7 @@ class App:
                                            justify="center", width=self.cell_w - self.px(8), tags=(tag, *tags))
         paint, big = BUBBLE.get(s.state), sessions.LABEL[s.state]
         small = s.detail if s.state in (*BUBBLE, "idle", "unknown") else ""  # 끊긴 까닭은 누르면 보인다
-        if s.key == PC:
+        if s.key.startswith(PC):
             big = "시켜 주세요" if s.state == "idle" else sessions.LABEL[s.state]
         if id in self.marks:
             paint, big, small, _ = self.marks[id]
@@ -524,12 +548,16 @@ class App:
         self.canvas.dtag("say")
 
         role = sprites.role_for(s.machine, s.cwd)
+        if s.key.startswith(PC) and s.key != f"{PC}1":  # 같은 PC의 아바타끼리 옷이 다르게
+            number = int(s.key[len(PC):])
+            roles = list(sprites.ROLES)
+            role = roles[(roles.index(sprites.role_for(s.machine, "")) + number - 1) % len(roles)]
         item = self.canvas.create_image(x, 0, anchor="n", image=self.image(s.state, 0, role), tags=tag)
         self.layout.append((item, s.state, role))
         y = sprites.HEIGHT * self.dot + self.px(1)
         why = sender.why_not(s)
         can = f"✕ {sender.WHY_NOT[why][0]}" if why else "✎ 글 넣기"
-        if s.key == PC:
+        if s.key.startswith(PC):
             can = "✎ 작업 시키기"
         for text, color, size in (s.machine, FAINT, 9), (self.names[id], INK, 9), (can, FAINT, 7):
             if text:
@@ -549,8 +577,8 @@ class App:
 
     def open(self, s):
         """그 세션의 창을 연다. 이미 열려 있으면 앞으로 가져와 다시 읽는다."""
-        if s.key == PC:
-            self.open_work(s.machine)
+        if s.key.startswith(PC):
+            self.open_work(s.machine, int(s.key[len(PC):]))
             return
         id = s.machine, s.key
         if self.failed(id):
