@@ -35,7 +35,7 @@ GUIDE = [
         ("캐릭터('시켜 주세요')를 누르거나, [+] 목록에서 그 PC의 [작업]을 누릅니다.", None),
         ("Claude나 Codex를 고르고 지시를 써서 Ctrl+Enter. 터미널 없이 그 PC에서 하고 답이 나옵니다.", None),
         ("그 PC에 Claude·Codex가 깔려 있고 로그인돼 있어야 합니다. 처음 한 번은 [설치·로그인].", None),
-        ("권한: 읽기만 / 파일 수정(기본) / 명령까지. 화면이 없어 중간에 허락을 묻지 못합니다.", None),
+        ("허락이 필요한 일은 창에 [허락]/[거절]이 뜹니다. 권한을 바꾸면 묻는 범위가 달라집니다.", None),
         ("대화는 [새 대화]를 누르거나 폴더를 바꾸기 전까지 이어집니다. dot-crew를 끄면 끝납니다.", None),
     ]),
     ("Claude · Codex 연결", "내 PC", {
@@ -58,8 +58,9 @@ GUIDE = [
          "tmux new -s work -c {work} claude"),
     ]),
     ("자동으로 실행되는 명령", "무엇을 하나", [
-        ("작업 창의 Claude: 지시는 표준 입력으로 넣습니다.", "claude -p --output-format stream-json --verbose"),
-        ("작업 창의 Codex", "codex exec --json --skip-git-repo-check -s workspace-write -"),
+        ("작업 창의 Claude: 지시와 허락 답은 표준 입력으로 주고받습니다.",
+         "claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio"),
+        ("작업 창의 Codex: 같은 방식입니다.", "codex app-server"),
         ("[+] 연결: SSH 열쇠가 없으면 만듭니다.", "ssh-keygen -q -t ed25519"),
         ("[+] 연결: 공개 열쇠를 노드에 넣습니다. 비밀번호는 ssh가 직접 받습니다.",
          'ssh {address} "umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys"'),

@@ -1,6 +1,7 @@
 """작업 창의 지시를 그 컴퓨터의 Claude Code나 Codex에 화면 없이 시킨다.
 
-지시 하나에 프로세스 하나(claude -p, codex exec)이고, 같은 대화 번호로 이어 간다. 지시는 stdin으로만 넘긴다.
+지시 하나에 프로세스 하나이고, 같은 대화 번호로 이어 간다. 둘 다 stdin/stdout으로 JSON을 주고받아서
+(claude -p의 stream-json, codex app-server), 허락이 필요하면 도구가 물어오고 창의 [허락]/[거절]로 답한다.
 """
 import json
 import os
@@ -13,83 +14,170 @@ import threading
 import connect
 import sessions
 
-# 권한: 화면 없이 도는 도구는 허락을 물을 수 없어서, 시작할 때 정한다
+# 권한: 어디까지를 묻지 않고 하는가. 그 밖의 일은 창에서 묻는다
 MODES = {
     "claude": {
         "읽기만": (["--permission-mode", "plan"], "파일을 바꾸지 않고 읽고 계획만 해요."),
-        "파일 수정": (["--permission-mode", "acceptEdits"], "파일은 고치고, 허락이 필요한 명령은 거절돼요."),
+        "파일 수정": (["--permission-mode", "acceptEdits"], "파일은 바로 고치고, 허락이 필요한 명령은 여기서 물어요."),
         "명령까지": (["--permission-mode", "acceptEdits", "--allowedTools=Bash,WebFetch,WebSearch"],
                  "명령 실행과 인터넷 접속까지 묻지 않고 해요."),
     },
     "codex": {
-        "읽기만": (["-s", "read-only"], "파일을 바꾸지 않고 읽기만 해요."),
-        "파일 수정": (["-s", "workspace-write"], "작업 폴더 안에서 고치고 명령해요. 밖과 인터넷은 막혀요."),
-        "명령까지": (["-s", "danger-full-access"], "샌드박스 없이 무엇이든 묻지 않고 해요."),
+        "읽기만": ({"sandbox": "read-only", "approvalPolicy": "never"}, "파일을 바꾸지 않고 읽기만 해요."),
+        "파일 수정": ({"sandbox": "workspace-write", "approvalPolicy": "on-request"},
+                  "작업 폴더 안은 바로 하고, 밖이나 인터넷이 필요하면 여기서 물어요."),
+        "명령까지": ({"sandbox": "danger-full-access", "approvalPolicy": "never"}, "샌드박스 없이 무엇이든 묻지 않고 해요."),
     },
 }
 DEFAULT_MODE = "파일 수정"
 ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z-]*")
 MISSING, NO_FOLDER = "@dot-crew:missing", "@dot-crew:nofolder"
-# 노드에서 도는 스크립트. $1 = 지시의 바이트 수, $2 = 폴더, $3 = 도구, 나머지 = 도구에 줄 인자.
-# 이쪽에서 stdin을 닫으면([중지], 창 끄기, 연결 끊김) 도구와 그것이 켠 명령까지 끝낸다.
+# 노드에서 도는 스크립트. $1 = 폴더, $2 = 도구, 나머지 = 도구에 줄 인자. 이쪽의 stdin을 fifo로 도구에 넘긴다.
+# 이쪽에서 stdin을 닫으면(끝남, [중지], 창 끄기, 연결 끊김) 잠깐 기다린 뒤 도구와 그것이 켠 명령까지 끝낸다.
 REMOTE = r'''PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
-size=$1 folder=$2 tool=$3; shift 3
+folder=$1 tool=$2; shift 2
 command -v "$tool" >/dev/null 2>&1 || { echo @dot-crew:missing; exit 127; }
 case "$folder" in "~") folder=$HOME ;; "~/"*) folder=$HOME/${folder#??} ;; esac
 cd -- "$folder" 2>/dev/null || { echo @dot-crew:nofolder; exit 1; }
-prompt=$(mktemp) || exit 1
-trap 'rm -f "$prompt"' EXIT
-head -c "$size" >"$prompt"
+pipes=$(mktemp -d) || exit 1
+trap 'rm -rf "$pipes"' EXIT
+mkfifo "$pipes/in" || exit 1
 exec 3<&0
-if command -v setsid >/dev/null 2>&1; then setsid "$tool" "$@" <"$prompt" & else "$tool" "$@" <"$prompt" & fi
+if command -v setsid >/dev/null 2>&1; then setsid "$tool" "$@" <"$pipes/in" & else "$tool" "$@" <"$pipes/in" & fi
 pid=$!
-(cat <&3; kill -TERM "-$pid" || kill "$pid") >/dev/null 2>&1 &
+(cat <&3 >"$pipes/in"; sleep 2; kill -TERM "-$pid" || kill "$pid") >/dev/null 2>&1 &
 watch=$!
 wait "$pid"; code=$?
 kill "$watch" 2>/dev/null
 exit $code'''
 
 
-def arguments(tool, mode, session=""):
-    flags = MODES[tool][mode][0]
-    if session and not ID.fullmatch(session):
-        session = ""
-    if tool == "claude":
-        return ["-p", "--output-format", "stream-json", "--verbose", *flags,
-                *(["--resume", session] if session else [])]
-    return ["exec", "--json", "--skip-git-repo-check", *flags, *(["resume", session] if session else []), "-"]
+class Claude:
+    """claude -p의 stream-json. 허락은 can_use_tool로 물어온다."""
 
+    def __init__(self, mode, session, prompt, folder):
+        self.mode, self.prompt = mode, prompt
+        self.args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                     "--permission-prompt-tool", "stdio", *MODES["claude"][mode][0],
+                     *(["--resume", session] if ID.fullmatch(session) else [])]
+        self.session, self.done = "", False
+        self.out, self.send, self.asks = [], [], []  # 보여 줄 것, 도구에 보낼 것, (물음, 답 만들기)
 
-def read(tool, event):
-    """도구가 낸 JSON 한 줄 → (대화 번호 또는 "", 보여 줄 [(종류, 글)])."""
-    kind, out = event.get("type"), []
-    if tool == "claude":
+    def start(self):
+        self.send.append({"type": "user", "message": {"role": "user", "content": self.prompt}})
+
+    def read(self, event):
+        kind = event.get("type")
+        self.session = event.get("session_id") or self.session
         if kind == "assistant":
             for part in event.get("message", {}).get("content", []):
                 if part.get("type") == "text" and part.get("text", "").strip():
-                    out.append(("answer", part["text"].strip()))
+                    self.out.append(("answer", part["text"].strip()))
                 elif part.get("type") == "tool_use":
-                    given = part.get("input", {})
-                    what = given.get("command") or given.get("file_path") or given.get("pattern") or ""
-                    out.append(("tool", f"{part.get('name', '')} {what}".strip()))
+                    self.out.append(("tool", describe(part.get("name", ""), part.get("input", {}))))
+        elif kind == "control_request":
+            self._asked(event)
         elif kind == "result":
+            self.done = True
             if event.get("is_error"):
-                out.append(("error", str(event.get("result") or event.get("subtype") or "실패했어요")))
-            denied = sorted({d.get("tool_name", "") for d in event.get("permission_denials") or []})
-            if denied:
-                out.append(("error", f"권한이 없어 못 한 일이 있어요 ({', '.join(denied)}). "
-                                     "필요하면 권한을 바꾸고 다시 시키세요."))
-        return event.get("session_id", ""), out
-    item = event.get("item", {})
-    if kind == "item.completed" and item.get("type") == "agent_message":
-        out.append(("answer", item.get("text", "").strip()))
-    elif kind == "item.started" and item.get("type") == "command_execution":
-        out.append(("tool", item.get("command", "")))
-    elif kind == "item.completed" and item.get("type") == "file_change":
-        out.extend(("tool", f"{c.get('kind', '')} {c.get('path', '')}") for c in item.get("changes", []))
-    elif kind == "turn.failed":
-        out.append(("error", event.get("error", {}).get("message", "실패했어요")))
-    return event.get("thread_id", ""), out
+                self.out.append(("error", str(event.get("result") or event.get("subtype") or "실패했어요")))
+
+    def _asked(self, event):
+        request, number = event.get("request", {}), event.get("request_id")
+
+        def reply(response):
+            return {"type": "control_response",
+                    "response": {"subtype": "success", "request_id": number, "response": response}}
+        if request.get("subtype") != "can_use_tool":
+            self.send.append({"type": "control_response", "response": {
+                "subtype": "error", "request_id": number, "error": "dot-crew does not support this"}})
+            return
+        name, given = request.get("tool_name", ""), request.get("input", {})
+
+        def answer(yes):
+            return reply({"behavior": "allow", "updatedInput": given} if yes else
+                         {"behavior": "deny", "message": "사용자가 거절했어요."})
+        if name == "AskUserQuestion":  # 고르는 물음은 받을 곳이 없다. 글로 묻게 한다
+            self.send.append(reply({"behavior": "deny", "message": "선택 창을 띄울 수 없어요. 답변에 글로 물어보세요."}))
+        elif self.mode == "읽기만":
+            self.send.append(answer(False))
+        else:
+            self.asks.append((describe(name, given), answer))
+
+
+def describe(name, given):
+    what = given.get("command") or given.get("file_path") or given.get("url") or given.get("pattern") or ""
+    return f"{name} {what}".strip()
+
+
+class Codex:
+    """codex app-server의 JSON-RPC. 허락은 서버가 거꾸로 보내는 요청이다."""
+
+    def __init__(self, mode, session, prompt, folder):
+        self.settings, self.prompt, self.folder = MODES["codex"][mode][0], prompt, folder
+        self.resume = session if ID.fullmatch(session) else ""
+        self.args = ["app-server"]
+        self.session, self.done = "", False
+        self.out, self.send, self.asks = [], [], []
+
+    def start(self):
+        self.send.append({"id": 1, "method": "initialize",
+                          "params": {"clientInfo": {"name": "dot-crew", "title": "dot-crew", "version": "1"}}})
+
+    def read(self, event):
+        method, number, params = event.get("method"), event.get("id"), event.get("params") or {}
+        if method and number is not None:
+            self._asked(method, number, params)
+        elif method == "item/started" and params.get("item", {}).get("type") == "commandExecution":
+            self.out.append(("tool", params["item"].get("command", "")))
+        elif method == "item/completed":
+            item = params.get("item", {})
+            if item.get("type") == "agentMessage" and item.get("text", "").strip():
+                self.out.append(("answer", item["text"].strip()))
+            elif item.get("type") == "fileChange":
+                self.out.extend(("tool", f"파일 수정 {c.get('path', '')}") for c in item.get("changes", []))
+        elif method == "turn/completed":
+            self.done = True
+            turn = params.get("turn", {})
+            if turn.get("status") == "failed":
+                self.out.append(("error", (turn.get("error") or {}).get("message", "실패했어요")))
+        elif "error" in event:
+            self.done = True
+            self.out.append(("error", event["error"].get("message", "실패했어요")))
+        elif number == 1:
+            thread = {**self.settings}
+            if self.folder:
+                thread["cwd"] = self.folder
+            if self.resume:
+                thread["threadId"] = self.resume
+            self.send += [{"method": "initialized"},
+                          {"id": 2, "method": "thread/resume" if self.resume else "thread/start", "params": thread}]
+        elif number == 2:
+            self.session = event["result"]["thread"]["id"]
+            self.send.append({"id": 3, "method": "turn/start",
+                              "params": {"threadId": self.session, "input": [{"type": "text", "text": self.prompt}]}})
+
+    def _asked(self, method, number, params):
+        def answer(result_yes, result_no):
+            return lambda yes: {"id": number, "result": result_yes if yes else result_no}
+        why = params.get("reason") or ""
+        if method == "item/commandExecution/requestApproval":
+            what = params.get("command") or "명령 실행"
+            made = answer({"decision": "accept"}, {"decision": "decline"})
+        elif method == "item/fileChange/requestApproval":
+            what = f"파일 수정 {params.get('grantRoot') or ''}".strip()
+            made = answer({"decision": "accept"}, {"decision": "decline"})
+        elif method == "item/permissions/requestApproval":
+            wanted = params.get("permissions") or {}
+            what = f"권한 더 주기 {json.dumps(wanted, ensure_ascii=False)}"
+            made = answer({"permissions": wanted}, {"permissions": {}})
+        else:
+            self.send.append({"id": number, "error": {"code": -32601, "message": "dot-crew does not support this"}})
+            return
+        self.asks.append((f"{what}\n{why}".strip(), made))
+
+
+DRIVERS = {"claude": Claude, "codex": Codex}
 
 
 class Talk:
@@ -102,9 +190,11 @@ class Talk:
         self.process = None
         self.running = self.stopping = self.missing = False
         self.round = 0      # [새 대화]를 누를 때마다 는다
+        self.asks = []      # 허락을 기다리는 것 (물음, 답 만들기). 맨 앞의 것을 창이 보여 준다
+        self.lock = threading.Lock()  # 도구의 stdin에는 읽는 스레드와 창이 함께 쓴다
 
     def clear(self):
-        self.lines, self.session, self.round = [], "", self.round + 1
+        self.lines, self.asks, self.session, self.round = [], [], "", self.round + 1
 
     def send(self, prompt, folder, mode):
         """지시 하나를 시작한다. 이미 도는 중이면 False."""
@@ -117,16 +207,41 @@ class Talk:
         self.folder = folder
         self.lines.append(("me", prompt.strip()))
         self.running, self.stopping, self.missing = True, False, False
-        threading.Thread(target=self._run, args=(prompt.encode("utf-8"), folder, mode), daemon=True).start()
+        threading.Thread(target=self._run, args=(prompt.strip(), folder, mode), daemon=True).start()
         return True
 
-    def _start(self, size, folder, mode):
-        args = arguments(self.tool, mode, self.session)
+    def answer(self, yes):
+        """맨 앞의 물음에 [허락] 또는 [거절]로 답한다."""
+        if not self.asks:
+            return
+        what, made = self.asks.pop(0)
+        self.lines.append(("info", f"{'허락' if yes else '거절'}: {what.splitlines()[0]}"))
+        self._write([made(yes)])
+
+    def _write(self, messages):
+        process = self.process
+        with self.lock:
+            try:
+                for message in messages:
+                    process.stdin.write((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8"))
+                process.stdin.flush()
+            except (OSError, ValueError, AttributeError):
+                pass  # 이미 끝났다. 까닭은 출력에 있다
+
+    def _close_input(self):
+        with self.lock:
+            try:
+                if self.process and self.process.stdin:
+                    self.process.stdin.close()
+            except OSError:
+                pass
+
+    def _start(self, args, folder):
         options = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if sessions.WINDOWS:
             options["creationflags"] = sessions.NO_WINDOW
         if self.address:
-            remote = shlex.join(["sh", "-c", REMOTE, "dot-crew", str(size), folder, self.tool, *args])
+            remote = shlex.join(["sh", "-c", REMOTE, "dot-crew", folder, self.tool, *args])
             return subprocess.Popen(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--",
                                      self.address, remote], **options)
         base = connect.found(self.tool)
@@ -141,18 +256,17 @@ class Talk:
         return subprocess.Popen([*base, *args], cwd=where, **options)
 
     def _run(self, prompt, folder, mode):
-        other, failed, code = [], False, 1
+        other, failed, code, finished = [], False, 1, False
         mine = self.round
+        # 노드의 폴더는 스크립트가 들어가서 켜므로 codex에 따로 알리지 않는다
+        driver = DRIVERS[self.tool](mode, self.session, prompt,
+                                    "" if self.address else os.path.abspath(os.path.expanduser(folder)))
         try:
-            self.process = process = self._start(len(prompt), folder, mode)
-            try:
-                process.stdin.write(prompt)
-                process.stdin.flush()
-                if not self.address:
-                    process.stdin.close()  # 노드의 것은 [중지]를 알리려고 끝까지 열어 둔다
-            except OSError:
-                pass  # 시작하자마자 죽었다. 까닭은 출력에 있다
-            for raw in process.stdout:
+            self.process = process = self._start(driver.args, folder)
+            driver.start()
+            self._write(driver.send)
+            driver.send = []
+            for raw in iter(process.stdout.readline, b""):
                 line = raw.decode("utf-8", "replace").strip()
                 if line == MISSING:
                     self.missing = True
@@ -162,29 +276,35 @@ class Talk:
                     other.append(f"폴더가 없어요: {folder}")
                     continue
                 try:
-                    event = json.loads(line)
-                    session, found = read(self.tool, event)
-                except (ValueError, AttributeError, TypeError):
+                    driver.read(json.loads(line))
+                except (ValueError, AttributeError, TypeError, KeyError):
                     if line:
                         other.append(line)
                     continue
                 if mine == self.round:
-                    self.session = session or self.session
-                    self.lines.extend(found)
-                failed |= any(kind == "error" for kind, _ in found)
+                    self.session = driver.session or self.session
+                    self.lines.extend(driver.out)
+                    self.asks.extend(driver.asks)
+                failed |= any(kind == "error" for kind, _ in driver.out)
+                driver.out, driver.asks = [], []
+                if driver.send:
+                    self._write(driver.send)
+                    driver.send = []
+                if driver.done and not finished:
+                    finished = True
+                    self._close_input()  # 할 일이 끝났다고 알린다
             code = process.wait()
         except OSError as error:
             other.append(str(error))
         finally:
-            if self.process and self.process.stdin and not self.process.stdin.closed:
-                try:
-                    self.process.stdin.close()
-                except OSError:
-                    pass
+            self._close_input()
+            self.asks = []
             if mine == self.round:
                 if self.stopping:
                     self.lines.append(("info", "중지했어요."))
-                elif code and not failed:
+                elif failed:
+                    pass  # 까닭은 이미 적었다
+                elif not finished:
                     self.lines.append(("error", "\n".join(other[-6:]) or f"실패했어요 (종료 코드 {code})"))
                 else:
                     self.lines.append(("info", "끝났어요."))
@@ -197,8 +317,8 @@ class Talk:
         self.stopping = True
         try:
             if self.address:
-                process.stdin.close()  # 노드의 스크립트가 도구를 끝낸다
-                threading.Timer(3, process.kill).start()
+                self._close_input()  # 노드의 스크립트가 도구를 끝낸다
+                threading.Timer(5, process.kill).start()
             elif sessions.WINDOWS:
                 subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True,
                                creationflags=sessions.NO_WINDOW)

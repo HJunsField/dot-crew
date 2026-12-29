@@ -56,7 +56,15 @@ class WorkWindow:
         self.input.pack(side="bottom", fill="x", pady=(4, 0))
         self.input.bind("<Control-Return>", lambda _: self.send() or "break")
 
-        box = tk.Frame(self.root, bg=PAPER)
+        # 허락을 물을 때만 보인다
+        self.asking = tk.Frame(self.root, bg=ACCENT, padx=8, pady=6)
+        self.question = tk.Label(self.asking, bg=ACCENT, fg=INK, font=(FONT, 9), anchor="w", justify="left")
+        self.question.pack(fill="x")
+        for text, yes in ("허락", True), ("거절", False):
+            style.button(self.asking, text, lambda yes=yes: self.answer(yes), size=9).pack(side="left", padx=(0, 6))
+        self.asked = None
+
+        box = self.box = tk.Frame(self.root, bg=PAPER)
         box.pack(fill="both", expand=True)
         scroll = tk.Scrollbar(box)
         scroll.pack(side="right", fill="y")
@@ -76,7 +84,8 @@ class WorkWindow:
         y = max(top_, min(app.root.winfo_y(), bottom_ - height - px(40)))
         self.root.geometry(f"{width}x{height}+{x}+{y}")
         self.root.minsize(px(380), px(360))
-        self.show("claude")
+        busy = [t for t in tasks.MODES if (m := app.talks.get((machine, self.address, t))) and (m.asks or m.running)]
+        self.show(busy[0] if busy else "claude")
         style.front(self.root)
         self.input.focus_set()
         self.tick()
@@ -152,7 +161,17 @@ class WorkWindow:
             self.shown += len(new)
         self.send_button.config(state="disabled" if talk.running else "normal")
         self.stop_button.config(state="normal" if talk.running else "disabled")
-        self.state.config(text="일하는 중…" if talk.running else "")
+        ask = talk.asks[0] if talk.asks else None
+        if ask is not self.asked:
+            self.asked = ask
+            if ask:
+                text = ask[0] if len(ask[0]) < 600 else ask[0][:600] + " …"
+                self.question.config(text=f"{self.tool.capitalize()}가 허락을 기다려요:\n{text}",
+                                     wraplength=max(self.app.px(340), self.root.winfo_width() - self.app.px(40)))
+                self.asking.pack(side="bottom", fill="x", pady=(4, 0), before=self.box)
+            else:
+                self.asking.pack_forget()
+        self.state.config(text="허락을 기다려요" if ask else "일하는 중…" if talk.running else "")
         failed = not talk.running and bool(talk.lines) and talk.lines[-1][0] == "error"
         if failed and not self.setup_button.winfo_manager():
             self.setup_button.pack(side="left")
@@ -168,6 +187,10 @@ class WorkWindow:
         if self.talk.send(self.input.get("1.0", "end-1c"), self.folder.get(), self.mode.get()):
             self.input.delete("1.0", "end")
             self.update()
+
+    def answer(self, yes):
+        self.talk.answer(yes)
+        self.update()
 
     def stop(self):
         self.talk.stop()

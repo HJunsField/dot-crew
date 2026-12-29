@@ -121,7 +121,7 @@ class App:
         style.button(bar, "+", self.show_nodes, size=8, width=2).pack(side="right")
         self.help = self.nodes = None
         self.work, self.talks = {}, {}  # 열린 작업 창, (PC, 주소, 도구) → 대화
-        self.working = set()
+        self.working = {}
         style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
         self.shelf = tk.Frame(self.root, bg=PAPER)  # 캐릭터가 앉는 자리
@@ -234,8 +234,14 @@ class App:
         self.layout = None  # 세션이 없어도 새 PC의 캐릭터가 바로 보이게
 
     def working_now(self):
-        """작업 창에서 시킨 일이 도는 PC들."""
-        return {machine for (machine, _, _), talk in self.talks.items() if talk.running}
+        """작업 창에서 시킨 일이 도는 PC들. PC → "busy", 허락을 기다리면 "waiting"."""
+        now = {}
+        for (machine, _, _), talk in self.talks.items():
+            if talk.asks:
+                now[machine] = "waiting"
+            elif talk.running:
+                now.setdefault(machine, "busy")
+        return now
 
     def open_work(self, machine):
         if machine in self.work:
@@ -469,8 +475,11 @@ class App:
         """캐릭터 목록이 바뀌었을 때만 부른다. 평소에는 그림만 바꾼다."""
         cats, c = sessions.in_order(self.cats()), self.canvas
         # PC마다 늘 캐릭터 하나가 맨 앞에 있다(내 PC가 처음). 누르면 작업 창
-        self.working = self.working_now()
-        cats = [sessions.Session(name, PC, "busy" if name in self.working else "idle")
+        before, self.working = self.working, self.working_now()
+        for name, state in self.working.items():
+            if state == "waiting" and before.get(name) != "waiting":
+                self.toaster.show(f"{name} 작업", "허락을 기다려요")
+        cats = [sessions.Session(name, PC, self.working.get(name, "idle"))
                 for name in self.watchers] + cats
         self.names = sessions.folder_names(cats)
         c.delete("all")
@@ -489,7 +498,8 @@ class App:
         if max(y, self.px(140)) != self.cats_h:
             self.cats_h = max(y, self.px(140))
             self.root.after_idle(self.settle)
-        count = {state: sum(s.state == state for s in cats if s.key != PC) for state in sessions.ORDER}
+        count = {state: sum(s.state == state for s in cats if s.key != PC or s.state == "waiting")
+                 for state in sessions.ORDER}
         self.summary.config(text=f"답변 대기 {count['waiting']} · 완료 {count['done']} · 일 중 {count['busy']}")
 
     def draw_cat(self, s, tag, x):
@@ -502,7 +512,7 @@ class App:
         paint, big = BUBBLE.get(s.state), sessions.LABEL[s.state]
         small = s.detail if s.state in (*BUBBLE, "idle", "unknown") else ""  # 끊긴 까닭은 누르면 보인다
         if s.key == PC:
-            big = sessions.LABEL["busy"] if s.state == "busy" else "시켜 주세요"
+            big = "시켜 주세요" if s.state == "idle" else sessions.LABEL[s.state]
         if id in self.marks:
             paint, big, small, _ = self.marks[id]
         y, color = -self.px(9), INK if paint else FAINT

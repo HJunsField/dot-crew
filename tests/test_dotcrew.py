@@ -563,21 +563,41 @@ class NoteTest(unittest.TestCase):
 
 
 class TaskTest(unittest.TestCase):
-    def test_arguments(self):
-        self.assertEqual(tasks.arguments("claude", "파일 수정", "ab-1")[-2:], ["--resume", "ab-1"])
-        self.assertEqual(tasks.arguments("codex", "읽기만")[-3:], ["-s", "read-only", "-"])
-        self.assertEqual(tasks.arguments("codex", "파일 수정", "ab-1")[-3:], ["resume", "ab-1", "-"])
-        self.assertNotIn("--resume", tasks.arguments("claude", "파일 수정", "--x"))
-        for tool in tasks.MODES:
-            self.assertNotIn("dangerously", " ".join(tasks.arguments(tool, tasks.DEFAULT_MODE)))
+    def driver(self, tool, mode="파일 수정", session=""):
+        made = tasks.DRIVERS[tool](mode, session, "go", "/w")
+        made.start()
+        return made
 
-    def test_reads_both_tools(self):
-        session, found = tasks.read("claude", {"type": "assistant", "session_id": "s1", "message": {"content": [
-            {"type": "text", "text": "안녕"}, {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}})
-        self.assertEqual((session, found), ("s1", [("answer", "안녕"), ("tool", "Bash ls")]))
-        self.assertEqual(tasks.read("codex", {"type": "thread.started", "thread_id": "t1"}), ("t1", []))
-        self.assertEqual(tasks.read("codex", {"type": "item.completed",
-                                              "item": {"type": "agent_message", "text": "끝"}})[1], [("answer", "끝")])
+    def test_claude_asks_and_takes_the_answer(self):
+        claude = self.driver("claude", session="ab-1")
+        self.assertEqual(claude.args[-2:], ["--resume", "ab-1"])
+        self.assertNotIn("dangerously", " ".join(claude.args))
+        claude.read({"type": "control_request", "request_id": "r1", "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "make"}}})
+        what, answer = claude.asks[0]
+        self.assertEqual(what, "Bash make")
+        self.assertEqual(answer(True)["response"]["response"], {"behavior": "allow", "updatedInput": {"command": "make"}})
+        self.assertEqual(answer(False)["response"]["response"]["behavior"], "deny")
+
+    def test_read_only_refuses_without_asking(self):
+        claude = self.driver("claude", "읽기만")
+        claude.read({"type": "control_request", "request_id": "r1", "request": {
+            "subtype": "can_use_tool", "tool_name": "ExitPlanMode", "input": {}}})
+        self.assertEqual(claude.asks, [])
+        self.assertEqual(claude.send[-1]["response"]["response"]["behavior"], "deny")
+
+    def test_codex_talks_through_the_app_server(self):
+        codex = self.driver("codex")
+        codex.read({"id": 1, "result": {}})
+        self.assertEqual(codex.send[-1]["method"], "thread/start")
+        self.assertEqual(codex.send[-1]["params"]["approvalPolicy"], "on-request")
+        codex.read({"id": 2, "result": {"thread": {"id": "t1"}}})
+        self.assertEqual((codex.session, codex.send[-1]["method"]), ("t1", "turn/start"))
+        codex.read({"id": 0, "method": "item/commandExecution/requestApproval", "params": {"command": "curl x"}})
+        what, answer = codex.asks[0]
+        self.assertEqual((what, answer(False)), ("curl x", {"id": 0, "result": {"decision": "decline"}}))
+        codex.read({"method": "turn/completed", "params": {"turn": {"status": "completed"}}})
+        self.assertTrue(codex.done)
 
 
 @unittest.skipUnless(os.name != "nt" and shutil.which("sh"), "노드의 sh 스크립트")
@@ -607,28 +627,37 @@ class NodeTaskTest(unittest.TestCase):
             time.sleep(0.05)
         self.assertTrue(check())
 
-    def test_prompt_goes_in_answer_comes_back_and_conversation_continues(self):
+    def test_asks_in_the_middle_and_continues_the_conversation(self):
+        ask = json.dumps({"type": "control_request", "request_id": "r1", "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "make"}}})
+        end = json.dumps({"type": "result", "session_id": "s1"})
+        body = ('read -r prompt\necho "$prompt $*" >>got\necho ' + shlex.quote(ask) +
+                '\nread -r reply\necho "$reply" >>got\necho ' + shlex.quote(end))
         with tempfile.TemporaryDirectory() as home:
-            talk = self.talk(home, 'read -r p || true\necho "{\\"type\\":\\"assistant\\",\\"session_id\\":\\"s1\\",'
-                                   '\\"message\\":{\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"$p $*\\"}]}}"')
-            for _ in range(2):
-                self.assertTrue(talk.send("hello; rm -rf x", "~", "읽기만"))
+            talk = self.talk(home, body)
+            for yes in True, False:
+                self.assertTrue(talk.send("hello; rm -rf x", "~", "파일 수정"))
+                self.wait(lambda: talk.asks)
+                talk.answer(yes)
                 self.wait(lambda: not talk.running)
-            answers = [text for kind, text in talk.lines if kind == "answer"]
-            self.assertIn("hello; rm -rf x -p", answers[0])
-            self.assertNotIn("--resume", answers[0])
-            self.assertIn("--resume s1", answers[1])
-            self.assertEqual(talk.lines[-1], ("info", "끝났어요."))
+                self.assertEqual(talk.lines[-1], ("info", "끝났어요."))
+            with open(os.path.join(home, "got"), encoding="utf-8") as f:
+                prompt, first, again, second = f.read().splitlines()
+            self.assertIn("hello; rm -rf x", prompt)
+            self.assertNotIn("--resume", prompt)
+            self.assertIn("--resume s1", again)
+            self.assertIn('"allow"', first)
+            self.assertIn('"deny"', second)
 
     def test_stop_kills_the_tool_and_what_it_started(self):
         with tempfile.TemporaryDirectory() as home:
             mark = os.path.join(home, "late")
-            talk = self.talk(home, f"echo started\n(sleep 2; touch {mark}) &\nsleep 30")
+            talk = self.talk(home, f"echo started\n(sleep 4; touch {mark}) &\nsleep 30")
             talk.send("x", "~", "읽기만")
             time.sleep(0.7)
             talk.stop()
             self.wait(lambda: not talk.running)
-            time.sleep(2)
+            time.sleep(4)
             self.assertFalse(os.path.exists(mark))
             self.assertEqual(talk.lines[-1], ("info", "중지했어요."))
 
@@ -646,7 +675,7 @@ class LocalTaskTest(unittest.TestCase):
     def test_runs_in_the_folder_and_stop_ends_it(self):
         line = '{"type":"result","session_id":"s9","result":"ok"}'
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(tasks.sessions, "WINDOWS", False):
-            for body, stop in (("cat >got; echo '%s'" % line, False), ("echo go; sleep 30", True)):
+            for body, stop in (("read -r p; printf '%%s' \"$p\" >got; echo '%s'" % line, False), ("echo go; sleep 30", True)):
                 with mock.patch.object(tasks.connect, "found", lambda _: ["sh", "-c", body, "x"]):
                     talk = tasks.Talk("claude")
                     self.assertTrue(talk.send("안녕; 'x'", folder, "읽기만"))
@@ -659,7 +688,7 @@ class LocalTaskTest(unittest.TestCase):
                     self.assertFalse(talk.running)
                     self.assertEqual(talk.lines[-1], ("info", "중지했어요." if stop else "끝났어요."))
             with open(os.path.join(folder, "got"), encoding="utf-8") as f:
-                self.assertEqual(f.read(), "안녕; 'x'")
+                self.assertEqual(json.loads(f.read())["message"]["content"], "안녕; 'x'")
 
 
 class SetupNodeTest(unittest.TestCase):
