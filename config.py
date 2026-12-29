@@ -40,6 +40,8 @@ def check(config):
         raise ConfigError('"vms"는 [ ]로 감싼 목록이어야 해요.')
     if not isinstance(config.get("always_on_top", True), bool):
         raise ConfigError('"always_on_top"은 true나 false여야 해요.')
+    if not isinstance(local.get("folder", ""), str):
+        raise ConfigError('"local"의 "folder"는 글이어야 해요.')
     names = [local.get("name", "내 PC")]
     for number, vm in enumerate(vms, 1):
         if not isinstance(vm, dict) or not isinstance(vm.get("name"), str) or not isinstance(vm.get("ssh"), str):
@@ -65,6 +67,15 @@ def add_node(name, address, path=None):
     path = path or CONFIG
     config = load(path)
     config.setdefault("vms", []).append({"name": name, "ssh": address})
+    check(config)
+    save(path, config)
+
+
+def update_local(new, path=None):
+    """이 PC의 이름과 작업 폴더."""
+    path = path or CONFIG
+    config = load(path)
+    config["local"] = dict(config.get("local", {}), **new)
     check(config)
     save(path, config)
 

@@ -12,6 +12,7 @@ from tkinter import messagebox
 
 import codex
 import config
+import connect
 import realwindow
 import sender
 import sessions
@@ -38,7 +39,7 @@ def empty_words():
     found = " · ".join(f"{name} {'✓' if ok else '✗'}" for name, ok in
                        (("Claude Code", sessions.find_claude()), ("Codex", codex.command())))
     return ("내 PC는 자동으로 연결돼 있어요.\n" + found + " · Claude 앱은 설치 없이\n\n"
-            "켜고 말을 걸면 캐릭터가 나타나요. 방법은 [도움말]")
+            "아래 [Claude 연결]이나 [Codex 연결]을 누르고 말을 걸면 나타나요.")
 
 
 class Watcher(threading.Thread):
@@ -126,11 +127,16 @@ class App:
         self.summary = tk.Label(bar, bg=PAPER, fg=FAINT, font=(FONT, 9), anchor="w", text="캐릭터를 부르는 중…")
         tk.Checkbutton(bar, text="항상 위", variable=self.top, command=self.apply_top, bg=PAPER, fg=INK,
                        activebackground=PAPER, font=(FONT, 9)).pack(side="right")
-        style.button(bar, "+ 노드", lambda: NodeForm(self), size=8).pack(side="right")
+        style.button(bar, "+", lambda: NodeForm(self), size=8, width=2).pack(side="right")
         self.help = None
-        style.button(bar, "도움말", self.show_help, size=8).pack(side="right", padx=2)
+        style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
         self.shelf = tk.Frame(self.root, bg=PAPER)  # 캐릭터가 앉는 자리
+        links = tk.Frame(self.root, bg=PAPER)
+        links.pack(side="bottom", fill="x", padx=4, pady=4)
+        for tool in "claude", "codex":
+            style.button(links, f"{'Claude' if tool == 'claude' else 'Codex'} 연결",
+                         lambda tool=tool: self.connect(tool), size=8).pack(side="left", fill="x", expand=True, padx=2)
         self.shelf.pack(fill="both", expand=True)
         self.scroll = tk.Scrollbar(self.shelf)
         self.canvas = tk.Canvas(self.shelf, bg=PAPER, highlightthickness=0, yscrollcommand=self.scroll.set,
@@ -163,7 +169,8 @@ class App:
         self.handle = wintypes.HWND(int(self.root.wm_frame(), 16))
         self.toaster = Toaster(int(self.root.wm_frame(), 16))
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
-        self.add_machine(local.get("name", "내 PC"), None, local.get("every", EVERY))
+        self.local = local.get("name", "내 PC")  # 이 PC. 따로 더하지 않아도 늘 첫 노드다
+        self.add_machine(self.local, None, local.get("every", EVERY))
         for vm in settings.get("vms", []):
             self.add_machine(vm["name"], vm["ssh"], vm.get("every", EVERY))
         self.tick()
@@ -184,6 +191,28 @@ class App:
         self.root.update_idletasks()
         self.redraw()
         self.fit()
+
+    def local_folder(self):
+        try:
+            return config.load().get("local", {}).get("folder", "")
+        except config.ConfigError:
+            return ""
+
+    def connect(self, tool):
+        """깔려 있으면 새 터미널에서 켠다. 없으면 물어보고 깐다."""
+        name, install = connect.NAMES[tool], not connect.found(tool)
+        if install and not messagebox.askyesno(
+                "dot-crew", f"{name}가 없어요. 내려받아 설치할까요?\n\n새 터미널에서 이 명령이 실행돼요:\n"
+                            f"{connect.install_command(tool)}", parent=self.root):
+            return
+        try:
+            connect.open_terminal(tool, self.local_folder(), install)
+        except OSError:
+            messagebox.showerror("dot-crew", "터미널을 찾지 못해 열 수 없어요.", parent=self.root)
+            return
+        if install:
+            messagebox.showinfo("dot-crew", f"설치가 끝나면 [{'Claude' if tool == 'claude' else 'Codex'} 연결]을 "
+                                            "한 번 더 누르세요. 켜지면 로그인하면 돼요.", parent=self.root)
 
     def show_help(self, section=""):
         if self.help and self.help.root.winfo_exists():
@@ -446,7 +475,7 @@ class App:
             self.cats_h = max(y, self.px(140))
             self.root.after_idle(self.settle)
         count = {state: sum(s.state == state for s in cats) for state in sessions.ORDER}
-        self.summary.config(text=f"답 기다림 {count['waiting']} · 다 함 {count['done']} · 일함 {count['busy']}")
+        self.summary.config(text=f"답변 대기 {count['waiting']} · 완료 {count['done']} · 일 중 {count['busy']}")
 
     def draw_cat(self, s, tag, x):
         """캐릭터 하나를 그림의 위쪽이 0이 되게 그린다. 말은 그 위로, 이름은 그 아래로 자란다."""
@@ -546,6 +575,13 @@ class NodeForm:
             nodes = config.load().get("vms", [])
         except config.ConfigError:
             return
+        row = tk.Frame(self.list, bg=PAPER)  # 이 PC는 늘 첫 줄에, 설정 없이 연결돼 있다
+        row.pack(fill="x", pady=1)
+        style.button(row, "설정", lambda: NodeSettings(self, None), size=8).pack(side="right")
+        tools = "  ".join(f"{name} {'✓' if connect.found(tool) else '✗'}" for tool, name in
+                          (("claude", "Claude"), ("codex", "Codex")))
+        tk.Label(row, text=f"{self.app.local}  자동 연결 · {tools}", bg=PAPER, fg=INK, font=(FONT, 8),
+                 anchor="w").pack(side="left")
         for node in nodes:
             row = tk.Frame(self.list, bg=PAPER)
             row.pack(fill="x", pady=1)
@@ -618,30 +654,35 @@ class NodeForm:
 
 
 class NodeSettings:
-    """노드 하나의 이름, 주소, 작업 폴더. 지우기와 그 폴더에서 claude 켜기."""
+    """노드 하나의 이름, 주소, 작업 폴더. 지우기와 그 폴더에서 claude 켜기. node가 None이면 이 PC다."""
 
     def __init__(self, form, node):
-        self.form, self.app, self.old = form, form.app, node
+        self.form, self.app, self.local = form, form.app, node is None
+        if self.local:
+            node = {"name": self.app.local, "folder": self.app.local_folder()}
+        self.old = node
         self.root = tk.Toplevel(form.root, bg=PAPER, padx=10, pady=8)
         self.root.title(f"{node['name']} 설정")
         self.root.attributes("-topmost", True)
         self.root.geometry(f"+{form.root.winfo_x()}+{form.root.winfo_y()}")  # 노드 창 위에
         self.fields = {}
         for key, label in ("name", "이름"), ("ssh", "주소"), ("folder", "작업 폴더 (비우면 ~)"):
+            if self.local and key == "ssh":
+                continue
             tk.Label(self.root, text=label, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w").pack(fill="x")
             field = self.fields[key] = tk.Entry(self.root, font=(FONT, 10), width=30)
             field.insert(0, node.get(key, ""))
             field.pack(fill="x", pady=(0, 6))
+            field.bind("<Return>", lambda _: self.save())
         row = tk.Frame(self.root, bg=PAPER)
         row.pack(fill="x")
         for text, command in ("저장", self.save), ("Claude 열기", self.open_claude):
             style.button(row, text, command, primary=text == "저장").pack(side="left", padx=(0, 4))
-        style.button(row, "삭제", self.delete).pack(side="right")
+        if not self.local:
+            style.button(row, "삭제", self.delete).pack(side="right")
         self.note = tk.Label(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
                              wraplength=self.app.px(290))
         self.note.pack(fill="x")
-        for field in self.fields.values():
-            field.bind("<Return>", lambda _: self.save())
         self.root.bind("<Escape>", lambda _: self.root.destroy())
 
     def typed(self):
@@ -651,13 +692,19 @@ class NodeSettings:
         """config.json에 적고, 이름이나 주소가 바뀌었으면 다시 연결한다. 성공하면 True."""
         new, old = self.typed(), self.old
         try:
-            config.update_node(old["name"], new)
+            if self.local:
+                config.update_local(new)
+            else:
+                config.update_node(old["name"], new)
         except (config.ConfigError, OSError) as error:
             self.note.config(text=str(error))
             return False
-        if (new["name"], new["ssh"]) != (old["name"], old["ssh"]):
+        if (new["name"], new.get("ssh")) != (old["name"], old.get("ssh")):
+            every = self.app.watchers[old["name"]].every
             self.app.remove_machine(old["name"])
-            self.app.add_machine(new["name"], new["ssh"], old.get("every", EVERY))
+            self.app.add_machine(new["name"], new.get("ssh"), every)
+            if self.local:
+                self.app.local = new["name"]
         self.old = dict(old, **new)
         self.root.title(f"{new['name']} 설정")
         self.form.show_nodes()
@@ -665,12 +712,16 @@ class NodeSettings:
         return True
 
     def open_claude(self):
-        if self.save():
-            try:
-                realwindow.open_claude(self.old["ssh"], self.old["folder"])
-                self.note.config(text="새 터미널에서 열고 있어요.")
-            except OSError:
-                self.note.config(text="ssh나 터미널을 찾지 못해 열 수 없어요.")
+        if not self.save():
+            return
+        if self.local:
+            self.app.connect("claude")
+            return
+        try:
+            realwindow.open_claude(self.old["ssh"], self.old["folder"])
+            self.note.config(text="새 터미널에서 열고 있어요.")
+        except OSError:
+            self.note.config(text="ssh나 터미널을 찾지 못해 열 수 없어요.")
 
     def delete(self):
         if not messagebox.askyesno("dot-crew", f"{self.old['name']} 노드를 목록에서 지울까요?", parent=self.root):

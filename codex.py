@@ -51,7 +51,8 @@ def command():
     # 앱 메뉴나 SSH로 켜면, 또는 깐 직후에는 PATH에 없을 수 있는 자리
     places = ["~/.local/bin", "~/.npm-global/bin"]
     if os.name == "nt":
-        places = [os.path.join(os.environ.get("APPDATA", "~"), "npm")]
+        places = [os.path.join(os.environ.get("APPDATA", "~"), "npm"),  # npm으로 깐 것, 공식 설치로 깐 것
+                  os.path.join(os.environ.get("LOCALAPPDATA", "~"), "Programs", "OpenAI", "Codex", "bin")]
     more = "".join(os.pathsep + os.path.expanduser(p) for p in places)
     found = shutil.which("codex", path=os.environ.get("PATH", os.defpath) + more)
     if not found or not found.lower().endswith((".cmd", ".bat", ".ps1")):

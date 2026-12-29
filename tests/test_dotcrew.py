@@ -17,6 +17,7 @@ import appsessions  # noqa: E402
 import catwindow  # noqa: E402
 import codex  # noqa: E402
 import config  # noqa: E402
+import connect  # noqa: E402
 import fake_node  # noqa: E402
 import helpwindow  # noqa: E402
 import hooks  # noqa: E402
@@ -439,6 +440,29 @@ class ConfigTest(unittest.TestCase):
                 with open(path, "w") as f:
                     f.write(text)
                 self.assertEqual(config.load_window(path), {})
+
+
+class ConnectTest(unittest.TestCase):
+    def test_install_uses_the_official_command(self):
+        for windows, piece in (True, "install.ps1 | iex"), (False, "install.sh |"):
+            with mock.patch.object(connect.sessions, "WINDOWS", windows):
+                for tool in "claude", "codex":
+                    self.assertIn(piece, connect.command(tool, install=True)[-1])
+
+    def test_folder_is_quoted(self):
+        with mock.patch.object(connect, "found", lambda _: ["claude"]), \
+                mock.patch.object(connect.shutil, "which", lambda _: None):
+            with mock.patch.object(connect.sessions, "WINDOWS", False):
+                self.assertIn("cd -- '/w/a; rm -rf b' && claude", connect.command("claude", "/w/a; rm -rf b")[-1])
+            with mock.patch.object(connect.sessions, "WINDOWS", True):
+                self.assertEqual(connect.command("claude", "C:\\a'b")[-1],
+                                 "Set-Location -LiteralPath 'C:\\a''b'; & 'claude'")
+
+    def test_this_pc_settings_are_saved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.json")
+            config.update_local({"name": "집", "folder": "~/lab"}, path)
+            self.assertEqual(config.load(path)["local"], {"name": "집", "folder": "~/lab"})
 
 
 class NodeSettingsTest(unittest.TestCase):
