@@ -8,6 +8,7 @@ import subprocess
 import sys
 from ctypes import wintypes
 
+import bundle
 import codex
 import sessions
 
@@ -69,10 +70,7 @@ def open_codex(address, talk):
 
 def open_setup(address):
     """새 터미널에서 setup_node.py를 돌린다."""
-    python = sys.executable
-    if os.path.basename(python).lower() == "pythonw.exe":  # pythonw는 창에 글을 쓰지 못한다
-        python = os.path.join(os.path.dirname(python), "python.exe")
-    return _terminal([python, os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup_node.py"), address])
+    return _terminal(bundle.helper("setup_node", address, console=True))
 
 
 # $1 = 작업 폴더, $2 = tmux 이름, $3 = claude나 codex. 없으면 묻고 깐 뒤 켠다. 같은 tmux 이름이 있으면 거기에 붙는다
@@ -118,7 +116,7 @@ def _terminal(command, startup=None):
 
 def find(pid):
     """이 PC의 세션이 보이는 창. 못 찾으면 0. 남의 콘솔에 잠깐 붙어야 해서 다른 프로세스에 맡긴다."""
-    done = subprocess.run([sys.executable, os.path.abspath(__file__), str(int(pid))], stdin=subprocess.DEVNULL,
+    done = subprocess.run(bundle.helper("realwindow", str(int(pid))), stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=10, creationflags=sessions.NO_WINDOW)
     return int(done.stdout.strip() or 0)
 

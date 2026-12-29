@@ -302,7 +302,7 @@ REMOTE = ('PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"; e
 
 def _on(node, verb, talk="", data=b""):
     """노드에 시키고 답(dict)을 받는다. 접속을 못 하면 ProbeError, 답이 이상하면 ValueError."""
-    with open(os.path.abspath(__file__), encoding="utf-8") as f:
+    with open(os.path.splitext(os.path.abspath(__file__))[0] + ".py", encoding="utf-8") as f:
         source = f.read()
     reply = json.loads(node.run(REMOTE, source, verb, _plain(talk), data=data))
     if not isinstance(reply, dict):

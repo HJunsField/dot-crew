@@ -4,7 +4,9 @@ import os
 import re
 import tempfile
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+import bundle
+
+HERE = bundle.data_dir()
 CONFIG, WINDOW = os.path.join(HERE, "config.json"), os.path.join(HERE, "window.json")
 ADDRESS = re.compile(r"([\w.][\w.+-]*@)?\w[\w.:-]*")   # 사용자이름@주소, 또는 ~/.ssh/config에 적은 이름
 

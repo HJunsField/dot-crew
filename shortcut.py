@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 
+import bundle
 import sprites
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -14,11 +15,19 @@ MAKE = r"""
 $folder = if ($env:DOTCREW_FOLDER) { $env:DOTCREW_FOLDER } else { [Environment]::GetFolderPath('Desktop') }
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $folder 'dot-crew.lnk'))
 $link.TargetPath = $env:DOTCREW_PYTHON
-$link.Arguments = '"' + $env:DOTCREW_APP + '"'
-$link.WorkingDirectory = Split-Path $env:DOTCREW_APP
+if ($env:DOTCREW_APP) { $link.Arguments = '"' + $env:DOTCREW_APP + '"' }
+$link.WorkingDirectory = Split-Path $(if ($env:DOTCREW_APP) { $env:DOTCREW_APP } else { $env:DOTCREW_PYTHON })
 $link.IconLocation = $env:DOTCREW_ICON
 $link.Save()
 """
+
+
+def start():
+    """바로가기가 켤 것. exe 묶음이면 dot-crew 하나, 아니면 파이썬과 dotcrew.pyw."""
+    if bundle.FROZEN:
+        return [os.path.join(os.path.dirname(sys.executable), "dot-crew" + (".exe" if os.name == "nt" else ""))]
+    python = os.path.join(sys.base_prefix, "pythonw.exe") if os.name == "nt" else sys.executable
+    return [python, os.path.join(HERE, "dotcrew.pyw")]
 
 
 def desktop_entry(folder=""):
@@ -28,8 +37,8 @@ def desktop_entry(folder=""):
             path = path.replace(mark, "\\" + mark)
         return '"' + path.replace("\\", "\\\\").replace("%", "%%") + '"'
     text = ("[Desktop Entry]\nType=Application\nName=dot-crew\nTerminal=false\n"
-            f"Exec={quoted(sys.executable)} {quoted(os.path.join(HERE, 'dotcrew.pyw'))}\n"
-            f"Path={HERE}\nIcon={sprites.ICON}\n")
+            f"Exec={' '.join(quoted(part) for part in start())}\n"
+            f"Path={os.path.dirname(start()[-1])}\nIcon={sprites.ICON}\n")
     folder = folder or os.path.expanduser("~/.local/share/applications")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "dot-crew.desktop")
@@ -43,12 +52,12 @@ def main(folder=""):
     if os.name != "nt":
         return desktop_entry(folder)
     # 가상 환경이나 WindowsApps의 pythonw.exe는 진짜를 한 번 더 켜는 껍데기라 메모리를 15MB 더 쓴다.
-    python = os.path.join(sys.base_prefix, "pythonw.exe")
+    python, *app = start()
     if not os.path.exists(python):
         sys.exit(f"pythonw.exe를 찾지 못했어요: {python}")
     done = subprocess.run(["powershell", "-NoProfile", "-Command", MAKE], env=dict(
         os.environ, DOTCREW_FOLDER=os.path.abspath(folder) if folder else "", DOTCREW_PYTHON=python,
-        DOTCREW_APP=os.path.join(HERE, "dotcrew.pyw"), DOTCREW_ICON=sprites.ICO))
+        DOTCREW_APP="".join(app), DOTCREW_ICON=sprites.ICO))
     sys.exit(done.returncode or print("dot-crew 바로가기를 만들었어요."))
 
 

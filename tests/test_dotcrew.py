@@ -709,6 +709,17 @@ class JobTest(unittest.TestCase):
             self.assertNotIn("b", config.load(path).get("jobs", {}))
 
 
+class BundleTest(unittest.TestCase):
+    def test_exe_runs_helpers_with_the_tool_and_keeps_settings_outside(self):
+        import bundle
+        with mock.patch.object(bundle, "FROZEN", True), tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": home, "HOME": home, "USERPROFILE": home}):
+            self.assertEqual(bundle.helper("win_send", "7")[1:], ["win_send", "7"])
+            self.assertTrue(bundle.helper("win_send", "7")[0].endswith(bundle.TOOL))
+            self.assertTrue(bundle.data_dir().startswith(home) and os.path.isdir(bundle.data_dir()))
+        self.assertTrue(bundle.helper("setup_node", "a@b")[1].endswith("setup_node.py"))
+
+
 class AppTest(unittest.TestCase):
     """본 창을 진짜로 띄운다. 세션 읽기와 알림은 막는다."""
 

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import unicodedata
 
+import bundle
 import codex
 import sessions
 
@@ -147,8 +148,7 @@ def send(node, pid, text, talk=""):
             answer = subprocess.run(["sh", "-c", SCRIPT, "dot-cat", str(int(pid)), str(len(data))], input=data,
                                     capture_output=True, timeout=sessions.TIMEOUT).stdout.decode("utf-8", "replace")
         else:
-            here = os.path.dirname(os.path.abspath(__file__))
-            answer = subprocess.run([sys.executable, os.path.join(here, "win_send.py"), str(int(pid))], input=data,
+            answer = subprocess.run(bundle.helper("win_send", str(int(pid))), input=data,
                                     capture_output=True, timeout=sessions.TIMEOUT,
                                     creationflags=sessions.NO_WINDOW).stdout.decode("utf-8", "replace")
     except sessions.ProbeError:

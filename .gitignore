@@ -2,3 +2,5 @@ config.json
 window.json
 libs/
 __pycache__/
+build/
+dist/

@@ -12,6 +12,25 @@
 
 (그림의 노드와 대화는 시험용 가짜입니다.)
 
+## 파이썬 없이 켜기 (Windows)
+
+`dot-crew-windows.zip`이 있으면 파이썬을 깔지 않아도 됩니다.
+
+1. 원하는 폴더에 압축을 풉니다. (`dot-crew` 폴더째로 두세요. exe만 따로 옮기면 안 켜집니다.)
+2. **`dot-crew.exe`** 를 두 번 누릅니다. 서명이 없는 프로그램이라 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**.
+3. `바탕화면에 아이콘 만들기.cmd`를 한 번 누르면 바탕 화면에 캐릭터 얼굴 아이콘이 생깁니다.
+
+설정은 `%LOCALAPPDATA%\dot-crew`에 저장되어 새 버전으로 폴더를 바꿔도 남습니다. Claude Code·Codex와 `ssh`는 파이썬과 별개로 PC에 있어야 합니다.
+
+zip을 직접 만들려면 (파이썬이 있는 Windows PC에서 한 번):
+
+```powershell
+python -m pip install -r requirements.txt pyinstaller
+python build.py
+```
+
+`dist\dot-crew-windows.zip`이 생깁니다. 아래 **빠른 시작**은 파이썬으로 바로 켜는 방법입니다.
+
 ## 빠른 시작
 
 Windows 10/11, Python 3.10 이상이 있다면:
@@ -221,6 +240,7 @@ python hooks.py remove "docker"
 | `config.py` | `config.json`과 창 자리(`window.json`) |
 | `hooks.py` | 노드에 훅 넣고 빼기 |
 | `shortcut.py` | 바로가기 만들기 |
+| `build.py` · `bundle.py` · `tool.py` | 파이썬 없이 켜는 exe 만들기 |
 | `sprites.py`, `toast.py` | 직무 고르기와 그림 자르기, Windows 알림 |
 | `assets/`, `tools/build_sprites.py` | 캐릭터 그림, 그림을 다시 굽는 도구 |
 | `tests/` | 시험과 가짜 노드. `python -m unittest discover tests` |
