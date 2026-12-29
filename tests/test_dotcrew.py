@@ -811,19 +811,19 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(window.tab_widgets[third][1].cget("text"), "세션 3 · Claude !")
                 app.rename_session("내 PC", 2, third, "서버")
                 app.root.update()
-                # 첫 탭 위에 놓으면 자리가 바뀐다
+                # 첫 탭의 앞쪽에 놓으면 그 앞으로 밀고 들어간다
                 target = window.tab_widgets[first][0]
                 window.put(third, target.winfo_rootx() + 3, target.winfo_rooty() + 3)
-                self.assertEqual(app.sessions_of("내 PC", 2), [third, ("codex", 1), first])
+                self.assertEqual(app.sessions_of("내 PC", 2), [third, first, ("codex", 1)])
                 self.assertEqual(config.load_jobs("내 PC")[2]["tabs"][0], ["claude", 2, "서버"])
                 window.put(third, -50, -50)  # 창 밖에 놓으면 그 세션만 따로 뜬다
                 popped = app.work[1]
-                self.assertEqual((window.own(), popped.own()), ([("codex", 1), first], [third]))
+                self.assertEqual((window.own(), popped.own()), ([first, ("codex", 1)], [third]))
                 popped.root.update()
                 popped.put(third, -50, -50)  # 탭이 하나뿐인 창은 더 늘지 않는다
                 self.assertEqual(len(app.work), 2)
                 popped.close()  # 닫으면 탭은 남은 창으로 돌아간다
-                self.assertEqual(window.own(), [third, ("codex", 1), first])
+                self.assertEqual(window.own(), [third, first, ("codex", 1)])
                 window.put(third, -50, -50)
                 popped = app.work[1]
                 popped.root.geometry("+0+0")
@@ -832,7 +832,7 @@ class AppTest(unittest.TestCase):
                 # 두 창이 겹치는 화면에서도 되게, 끌던 창에 가리지 않는 오른쪽 끝에 놓는다
                 x = window.root.winfo_rootx() + window.root.winfo_width() - 40
                 popped.put(third, x, window.root.winfo_rooty() + 40)  # 다시 합치기
-                self.assertEqual((app.work, window.own()), ([window], [third, ("codex", 1), first]))
+                self.assertEqual((app.work, window.own()), ([window], [third, first, ("codex", 1)]))
                 window.root.iconify()
                 app.open_work("내 PC", 2)  # 아바타를 누르면 최소화한 창이 다시 올라온다
                 window.root.update()

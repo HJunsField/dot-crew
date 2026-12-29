@@ -39,12 +39,13 @@ class Note(tk.Label):
             self.holder.config(height=1)  # 비운 틀은 스스로 줄지 않는다
 
 
-def front(window):
+def front(window, focus=True):
     """지금 켠 창을 맨 앞에. 누르거나 끌어 옮길 때도 다른 창 밑에 깔리지 않게 한다."""
     window.attributes("-topmost", True)
     window.bind("<FocusIn>", lambda _: window.lift())
     window.bind("<Button-1>", lambda _: window.lift(), add="+")
-    raise_window(window)
+    if focus:
+        raise_window(window)
 
 
 def raise_window(window):

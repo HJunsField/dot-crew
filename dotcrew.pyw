@@ -266,6 +266,7 @@ class App:
                 except (TypeError, ValueError):
                     pass  # 손으로 고치다 틀린 것은 건너뛴다
             self.panes[machine, number] = tabs or {(tool, 1): f"세션 {i}" for i, tool in enumerate(tasks.MODES, 1)}
+            self.drag = None  # 끄고 있는 탭 (tabdrag.TabDrag)
         return self.panes[machine, number]
 
     def save_tabs(self, machine, number):
@@ -278,12 +279,13 @@ class App:
         self.tabs_of(machine, number)[session] = name
         self.save_tabs(machine, number)
 
-    def swap_sessions(self, machine, number, one, other):
-        """탭 두 개의 자리를 바꾼다."""
+    def move_session(self, machine, number, session, other):
+        """그 탭을 다른 탭의 자리로 옮긴다. 사이의 탭들은 한 칸씩 밀린다."""
         tabs = self.tabs_of(machine, number)
         order = list(tabs)
-        i, j = order.index(one), order.index(other)
-        order[i], order[j] = order[j], order[i]
+        at = order.index(other)
+        order.remove(session)
+        order.insert(at, session)
         self.panes[machine, number] = {s: tabs[s] for s in order}
         self.save_tabs(machine, number)
 
@@ -320,23 +322,11 @@ class App:
         self.save_tabs(machine, number)
         return session
 
-    def pop_out(self, source, session, x, y):
-        """탭을 창 밖 (x, y)에 놓으면 그 세션만 따로 띄운다. 탭이 하나뿐인 창은 옮기기만 한다."""
-        place = x - self.px(60), y - self.px(12)
-        if len(source.held) < 2:
-            source.root.geometry(f"+{place[0]}+{place[1]}")
-            return
-        source.release(session)
-        window = WorkWindow(self, source.machine, source.number, session, {session})
-        window.root.geometry(f"+{place[0]}+{place[1]}")
+    def tear_off(self, machine, number, session):
+        """끌어낸 세션만 담은 창을 새로 띄운다."""
+        window = WorkWindow(self, machine, number, session, {session}, quiet=True)
         self.work.append(window)
-
-    def merge(self, source, target, session):
-        """탭을 다른 창에 끌어 넣으면 그 창의 탭이 된다. 비게 된 창은 닫는다."""
-        target.held.add(session)
-        target.show(session)
-        source.release(session)
-        style.raise_window(target.root)
+        return window
 
     def remove_session(self, machine, number, session):
         tabs = self.tabs_of(machine, number)

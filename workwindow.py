@@ -10,6 +10,7 @@ import connect
 import realwindow
 import sprites
 import style
+import tabdrag
 import tasks
 import winput
 from style import ACCENT, CARD, CODE, FAINT, FONT, INK, PAPER
@@ -19,13 +20,13 @@ LOOK = {"me": ("나", "me"), "answer": ("", "answer"), "tool": ("  · ", "tool")
 
 
 class WorkWindow:
-    def __init__(self, app, machine, number, session, held):
+    def __init__(self, app, machine, number, session, held, quiet=False):
         self.app, self.machine, self.number = app, machine, number
         self.job = config.load_jobs(machine).get(number, {})
         self.address = app.watchers[machine].address
-        self.session, self.shown, self.round, self.confirmed = session, 0, 0, set()
+        self.session, self.shown, self.round, self.confirmed = None, 0, 0, set()  # session은 show가 정한다
         self.held = held  # 이 창의 탭에 있는 세션들. 세션 하나는 창 하나에만 있다
-        self.tab_widgets, self.dragged, self.drawn = {}, None, None
+        self.tab_widgets, self.drawn = {}, None
         self.root = tk.Toplevel(app.root, bg=PAPER, padx=8, pady=6)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.bind("<Escape>", lambda _: self.close())
@@ -41,7 +42,7 @@ class WorkWindow:
         self.tabs = self.row()  # 이 작업의 세션들
         line2 = self.row()
         style.button(line2, "새 대화", self.clear, size=8).pack(side="left")
-        tk.Label(line2, text="탭: 두 번 눌러 이름 · 끌어서 자리 바꾸기 · 밖에 놓으면 따로, 다른 창에 놓으면 합치기", bg=PAPER, fg=FAINT,
+        tk.Label(line2, text="탭: 두 번 눌러 이름 · 끌어서 옮기기 · 줄 밖으로 끌면 분리 · 다른 창 탭 줄에 대면 합치기", bg=PAPER, fg=FAINT,
                  font=(FONT, 7)).pack(side="right")
 
         line = self.row()
@@ -99,8 +100,9 @@ class WorkWindow:
         self.root.geometry(f"{width}x{height}+{x}+{y}")
         self.root.minsize(px(380), px(360))
         self.show(session)
-        style.front(self.root)
-        self.input.focus_set()
+        style.front(self.root, focus=not quiet)  # 끄는 중에 뜨는 창은 마우스를 가로채지 않는다
+        if not quiet:
+            self.input.focus_set()
         self.tick()
 
     def title(self):
@@ -180,6 +182,7 @@ class WorkWindow:
 
     def release(self, session):
         """그 세션의 탭을 이 창에서 뺀다. 남는 것이 없으면 창을 닫는다."""
+        self.stash()
         self.held.discard(session)
         if not self.held:
             self.close()
@@ -193,16 +196,24 @@ class WorkWindow:
 
         탭 목록이 바뀔 때만 새로 만든다. 누를 때마다 새로 만들면 두 번 누르기와 끌기가 끊긴다.
         """
-        if self.dragged:
-            return
         mine = self.own()
         closable = len(self.app.sessions_of(self.machine, self.number)) > 1
-        key = tuple(mine), closable
+        drag = self.app.drag
+        pinned = drag if drag and drag.source is self else None  # 누른 탭 조각은 놓을 때까지 둔다
+        key = tuple(mine), closable, pinned and pinned.session
         if key != self.drawn:
             self.drawn = key
             for old in self.tabs.winfo_children():
-                old.destroy()
-            self.tab_widgets = {s: self.make_tab(s, i, closable) for i, s in enumerate(mine)}
+                if not pinned or old is not pinned.pinned[0]:
+                    old.destroy()
+            self.tab_widgets = {}
+            for at, session in enumerate(mine):
+                if pinned and session == pinned.session:
+                    self.tab_widgets[session] = self.restore_tab(pinned.pinned, at)
+                else:
+                    self.tab_widgets[session] = self.make_tab(session, at, closable)
+            if pinned and pinned.session not in mine:
+                self.hide_tab(pinned.pinned)
         for session, (frame, name, cross) in self.tab_widgets.items():
             talk = self.app.talk_of(self.machine, self.number, session)
             mark = " !" if talk and talk.asks else " …" if talk and talk.running else ""
@@ -220,7 +231,6 @@ class WorkWindow:
         name = tk.Label(frame, bg=CODE, fg=INK, font=(FONT, 8), padx=5, pady=3)
         name.pack(side="left")
         name.bind("<ButtonPress-1>", lambda e: self.press(session, e))
-        name.bind("<B1-Motion>", self.drag)
         name.bind("<ButtonRelease-1>", self.drop_tab)
         name.bind("<Double-Button-1>", lambda _: self.rename_tab(session))
         cross = None
@@ -230,49 +240,70 @@ class WorkWindow:
             cross.bind("<Button-1>", lambda _: self.close_tab(session))
         return frame, name, cross
 
+    def hide_tab(self, widgets):
+        """다른 창으로 간 탭. 끌기가 끊기지 않게 조각은 두고 안 보이게만 한다."""
+        frame, name, cross = widgets
+        frame.grid(row=9, column=3, padx=0, pady=0)
+        name.config(text="", bg=PAPER, padx=0, pady=0)
+        for part in frame, cross:
+            if part:
+                part.config(bg=PAPER)
+        if cross:
+            cross.config(text="", padx=0)
+
+    def restore_tab(self, widgets, at):
+        frame, name, cross = widgets
+        frame.grid(row=at // 4, column=at % 4, padx=(0, 2), pady=1, sticky="we")
+        name.config(text="", padx=5, pady=3)  # 글과 색은 draw_tabs가 다시 넣는다
+        if cross:
+            cross.config(text="×", padx=4)
+        return widgets
+
     def press(self, session, event):
+        if self.app.drag:  # 놓았다는 소식을 놓친 끌기는 여기서 끝낸다
+            self.app.drag.drop()
         self.pick(session)
-        self.dragged = session, event.x_root, event.y_root, False
+        self.root.update_idletasks()
+        self.app.drag = tabdrag.TabDrag(self, session, event.x_root, event.y_root)
+        self.app.drag.watch()
 
-    def drag(self, event):
-        if not self.dragged:
-            return
-        session, x, y, moved = self.dragged
-        if moved or abs(event.x_root - x) + abs(event.y_root - y) > self.app.px(8):
-            self.dragged = session, x, y, True
-            self.tabs.config(cursor="fleur")
+    def drop_tab(self, _=None):
+        if self.app.drag:
+            self.app.drag.drop()
 
-    def drop_tab(self, event):
-        if not self.dragged:
+    def over_strip(self, x, y):
+        """(x, y)가 이 창의 탭 줄(제목 줄 포함) 위인지."""
+        if self.root.state() != "normal":
+            return False
+        left, width = self.tabs.winfo_rootx(), self.tabs.winfo_width()
+        top, bottom = self.root.winfo_rooty() - self.app.px(30), self.tabs.winfo_rooty() + self.tabs.winfo_height()
+        return left <= x < left + width and top <= y < bottom + self.app.px(12)
+
+    def reorder(self, session, x, y):
+        """끌던 탭이 다른 탭의 가운데를 넘어가면 그 자리로 밀어 넣는다."""
+        self.root.update_idletasks()
+        order = self.app.sessions_of(self.machine, self.number)
+        for other, (frame, _, _) in list(self.tab_widgets.items()):
+            left, up, width = frame.winfo_rootx(), frame.winfo_rooty(), frame.winfo_width()
+            if other == session or not (left <= x < left + width and up <= y < up + frame.winfo_height()):
+                continue
+            if (x < left + width / 2) == (order.index(other) < order.index(session)):
+                self.app.move_session(self.machine, self.number, session, other)
+                self.draw_tabs()
             return
-        session, _, _, moved = self.dragged
-        self.dragged = None
-        self.tabs.config(cursor="")
-        if moved:
-            self.put(session, event.x_root, event.y_root)
 
     def put(self, session, x, y):
-        """끌던 탭을 (x, y)에 놓았다. 내 다른 탭 위면 자리 바꾸기, 같은 아바타의 다른 창이면 합치기,
-        창 밖이면 따로 띄우기."""
-        try:
-            widget = self.root.winfo_containing(x, y)
-        except KeyError:  # 메뉴처럼 tkinter가 모르는 조각
-            return
-        top = widget.winfo_toplevel() if widget else None
-        if top is self.root:
-            for other, (frame, _, _) in self.tab_widgets.items():
-                left, up = frame.winfo_rootx(), frame.winfo_rooty()
-                if other != session and left <= x < left + frame.winfo_width() and up <= y < up + frame.winfo_height():
-                    self.app.swap_sessions(self.machine, self.number, session, other)
-                    self.draw_tabs()
-                    return  # 탭을 새로 만들었으니 더 돌지 않는다
-            return
-        for window in self.app.work_of(self.machine, self.number):
-            if window.root is top:
-                self.app.merge(self, window, session)
-                return
-        if not any(window.root is top for window in self.app.work):  # 다른 아바타의 창에는 놓지 못한다
-            self.app.pop_out(self, session, x, y)
+        """그 탭을 잡아 (x, y)까지 끌고 가서 놓는다."""
+        self.root.update_idletasks()
+        frame = self.tab_widgets[session][0]
+        self.app.drag = tabdrag.TabDrag(self, session, frame.winfo_rootx() + frame.winfo_width() // 2,
+                                        frame.winfo_rooty() + frame.winfo_height() // 2)
+        self.app.drag.move(x, y)
+        self.app.drag.drop()
+
+    def activate(self):
+        style.raise_window(self.root)
+        self.input.focus_set()
 
     def add_tab(self, tool):
         session = self.app.add_session(self.machine, self.number, tool)
@@ -280,7 +311,7 @@ class WorkWindow:
         self.show(session)
 
     def rename_tab(self, session):
-        self.dragged = None
+        self.app.drag = None
         name = self.ask_name("이 세션의 이름", self.app.tabs_of(self.machine, self.number)[session])
         if name:
             self.app.rename_session(self.machine, self.number, session, name)
@@ -303,9 +334,13 @@ class WorkWindow:
     def key(self):
         return self.machine, self.number, self.session
 
-    def show(self, session):
-        if self.input.get("1.0", "end-1c") or self.key() in self.app.work_drafts:
+    def stash(self):
+        """지금 세션의 쓰다 만 글을 챙긴다. 다른 창으로 간 세션의 것은 건드리지 않는다."""
+        if self.session in self.held and (self.input.get("1.0", "end-1c") or self.key() in self.app.work_drafts):
             self.app.work_drafts[self.key()] = self.input.get("1.0", "end-1c")
+
+    def show(self, session):
+        self.stash()
         self.session = session
         self.input.delete("1.0", "end")
         self.input.insert("1.0", self.app.work_drafts.get(self.key(), ""))
@@ -420,6 +455,7 @@ class WorkWindow:
             others = self.app.work_of(self.machine, self.number)
             if others:  # 닫는 창의 탭은 남은 창으로. 어디에도 없는 세션이 생기지 않게
                 others[0].held |= self.held
+                others[0].draw_tabs()
         self.root.destroy()
 
 
