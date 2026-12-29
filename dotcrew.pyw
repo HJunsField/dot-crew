@@ -226,13 +226,13 @@ class App:
         else:
             self.nodes = NodeForm(self)
 
-    def show_help(self, section=""):
+    def show_help(self, section="", system=None):
         if self.help and self.help.root.winfo_exists():
             style.raise_window(self.help.root)
         else:
             self.help = HelpWindow(self.root, self.px)
         if section:
-            self.help.open_section(section)
+            self.help.open_section(section, system)
 
     def add_machine(self, name, address, every=EVERY):
         self.trackers[name] = sessions.Tracker(name)
@@ -796,8 +796,8 @@ class NodeForm:
         guide = tk.Frame(self.root, bg=PAPER)
         guide.pack(fill="x", pady=(4, 0))
         tk.Label(guide, text="노드에서 SSH 여는 법:", bg=PAPER, fg=INK, font=(FONT, 9)).pack(side="left")
-        for text, title in ("리눅스", "노드 준비: 노드가 Linux"), ("Windows", "노드 준비: 노드가 Windows"):
-            style.button(guide, text, lambda title=title: self.app.show_help(title), size=8).pack(side="left",
+        for text, system in ("리눅스", "linux"), ("Windows", "windows"):
+            style.button(guide, text, lambda system=system: self.app.show_help("노드 준비", system), size=8).pack(side="left",
                                                                                                  padx=(4, 0))
         self.list = tk.Frame(self.root, bg=PAPER)
         self.list.pack(fill="x", pady=(4, 0))

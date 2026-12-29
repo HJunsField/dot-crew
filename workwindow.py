@@ -11,6 +11,7 @@ import realwindow
 import sprites
 import style
 import tasks
+import winput
 from style import ACCENT, CARD, CODE, FAINT, FONT, INK, PAPER
 
 LOOK = {"me": ("나", "me"), "answer": ("", "answer"), "tool": ("  · ", "tool"), "error": ("! ", "error"),
@@ -64,9 +65,8 @@ class WorkWindow:
         self.setup_button = style.button(bottom, "설치·로그인 (터미널)", self.setup)
         self.state = tk.Label(bottom, bg=PAPER, fg=FAINT, font=(FONT, 8))
         self.state.pack(side="right", padx=4)
-        self.input = tk.Text(self.root, height=4, width=10, font=(FONT, 10), wrap="word", undo=True)
+        self.input = winput.message_box(self.root, (FONT, 10), self.send_soon)
         self.input.pack(side="bottom", fill="x", pady=(4, 0))
-        self.input.bind("<Control-Return>", lambda _: self.send_soon() or "break")
 
         # 허락을 물을 때만 보인다
         self.asking = tk.Frame(self.root, bg=ACCENT, padx=8, pady=6)
@@ -377,8 +377,7 @@ class WorkWindow:
             self.root.after(200, self.tick)
 
     def send_soon(self):
-        """조합 중인 한글까지 칸에 들어온 다음에 보낸다."""
-        style.commit_ime(self.input)
+        """Enter로 끝난 한글 조합까지 칸에 들어온 다음에 보낸다."""
         self.root.after(30, lambda: self.root.winfo_exists() and self.send())
 
     def send(self):
@@ -435,8 +434,7 @@ def ask_avatar(window, title, name, role):
     top.title(title)
     top.geometry(f"+{window.root.winfo_rootx() + app.px(30)}+{window.root.winfo_rooty() + app.px(40)}")
     tk.Label(top, text="이름 (예: 웹, 테스트)", bg=PAPER, fg=INK, font=(FONT, 9), anchor="w").pack(fill="x")
-    entry = tk.Entry(top, font=(FONT, 10))
-    entry.insert(0, name)
+    entry = winput.name_box(top, name, (FONT, 10), lambda: done(), lambda: cancel())
     entry.pack(fill="x", pady=(0, 6))
     grid = tk.Frame(top, bg=PAPER)
     grid.pack()
@@ -458,14 +456,12 @@ def ask_avatar(window, title, name, role):
     pick(role)
 
     def done():
-        style.commit_ime(entry)  # 조합 중인 채로 창이 없어지면 그 글자가 다음 칸에 들어간다
         result.append((entry.get().strip()[:20], chosen[0]))
         top.destroy()
     row = tk.Frame(top, bg=PAPER)
     row.pack(fill="x", pady=(6, 0))
     style.button(row, "확인", done, primary=True).pack(side="right")
     def cancel():
-        style.commit_ime(entry)
         top.destroy()
     style.button(row, "취소", cancel).pack(side="right", padx=4)
     top.bind("<Return>", lambda _: done())

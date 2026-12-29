@@ -1068,9 +1068,11 @@ class HelpTest(unittest.TestCase):
 
     def test_bad_address_and_empty_fields_use_the_examples(self):
         self.assertEqual(helpwindow.commands(address="a b; rm"), helpwindow.commands())
-        node, = (steps for title, _, steps in helpwindow.commands() if title == "노드 준비: 노드가 Linux")
-        self.assertEqual(helpwindow.numbers(node),
-                         ["1-1", "1-2", "2-1", "2-2", "3", "4", "5", "6-1", "6-2", "7-1", "7-2", "7-3"])
+        for system in "windows", "linux":
+            steps = {title: steps for title, _, steps in helpwindow.commands(system)}
+            node = [command for _, command in steps["노드 준비"] if command]
+            self.assertFalse([c for c in node if "claude" in c or "codex" in c])  # 설치는 연결 카드에만
+        self.assertEqual(helpwindow.numbers(steps["노드 준비"]), ["1-1", "1-2", "2-1", "2-2", "3", "4", "5"])
 
     def test_quotes_in_folders_cannot_break_out(self):
         self.assertEqual(helpwindow.powershell("a'b $x \u2019"), "'a''b $x \u2019\u2019'")
