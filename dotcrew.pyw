@@ -3,12 +3,13 @@
 켜는 법 (PowerShell): Start-Process pythonw dotcrew.pyw
 """
 import ctypes
+import os
 import queue
 import threading
 import time
 import tkinter as tk
 from ctypes import wintypes
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
 import codex
 import config
@@ -190,15 +191,26 @@ class App:
         except config.ConfigError:
             return ""
 
-    def connect(self, tool):
-        """깔려 있으면 새 터미널에서 켠다. 없으면 물어보고 깐다."""
+    def auto_folder(self):
+        """폴더를 정하지 않았을 때 쓰는 값: 내 PC에서 지금 보이는 세션의 폴더, 없으면 집 폴더."""
+        tracker = self.trackers.get(self.local)
+        here = sorted((s for s in (tracker.cats.values() if tracker else ()) if s.cwd and os.path.isdir(s.cwd)),
+                      key=lambda s: (s.turn[1:], s.cwd))
+        return here[-1].cwd if here else os.path.expanduser("~")
+
+    def connect(self, tool, folder=""):
+        """깔려 있으면 folder에서(비었으면 저장한 폴더, 그것도 없으면 자동) 새 터미널에 켠다. 없으면 묻고 깐다."""
+        folder = os.path.expanduser(folder or self.local_folder() or self.auto_folder())
+        if not os.path.isdir(folder):
+            messagebox.showerror("dot-crew", f"폴더가 없어요: {folder}", parent=self.root)
+            return
         name, install = connect.NAMES[tool], not connect.found(tool)
         if install and not messagebox.askyesno(
                 "dot-crew", f"{name}가 없어요. 내려받아 설치할까요?\n\n새 터미널에서 이 명령이 실행돼요:\n"
                             f"{connect.install_command(tool)}", parent=self.root):
             return
         try:
-            connect.open_terminal(tool, self.local_folder(), install)
+            connect.open_terminal(tool, folder, install)
         except OSError:
             messagebox.showerror("dot-crew", "터미널을 찾지 못해 열 수 없어요.", parent=self.root)
             return
@@ -649,6 +661,7 @@ class NodeSettings:
     def __init__(self, form, node):
         self.form, self.app, self.local = form, form.app, node is None
         if self.local:
+            self.auto = self.app.auto_folder()
             node = {"name": self.app.local, "folder": self.app.local_folder()}
         self.old = node
         self.root = tk.Toplevel(form.root, bg=PAPER, padx=10, pady=8)
@@ -656,14 +669,17 @@ class NodeSettings:
         self.root.attributes("-topmost", True)
         self.root.geometry(f"+{form.root.winfo_x()}+{form.root.winfo_y()}")  # 노드 창 위에
         self.fields = {}
-        for key, label in ("name", "이름"), ("ssh", "주소"), ("folder", "작업 폴더 (비우면 ~)"):
+        where = "작업 폴더 (자동으로 채워져 있어요)" if self.local else "작업 폴더 (비우면 ~)"
+        for key, label in ("name", "이름"), ("ssh", "주소"), ("folder", where):
             if self.local and key == "ssh":
                 continue
             tk.Label(self.root, text=label, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w").pack(fill="x")
             field = self.fields[key] = tk.Entry(self.root, font=(FONT, 10), width=30)
-            field.insert(0, node.get(key, ""))
+            field.insert(0, node.get(key, "") or (self.auto if self.local and key == "folder" else ""))
             field.pack(fill="x", pady=(0, 6))
             field.bind("<Return>", lambda _: self.save())
+        if self.local:
+            style.button(self.root, "폴더 찾기", self.browse, size=8).pack(anchor="e", pady=(0, 6))
         row = tk.Frame(self.root, bg=PAPER)
         row.pack(fill="x")
         for text, command in (("저장", self.save), ("Claude 연결", lambda: self.open_tool("claude")),
@@ -676,8 +692,18 @@ class NodeSettings:
         self.note.pack(fill="x")
         self.root.bind("<Escape>", lambda _: self.root.destroy())
 
+    def browse(self):
+        chosen = filedialog.askdirectory(parent=self.root, initialdir=self.fields["folder"].get() or self.auto)
+        if chosen:
+            self.fields["folder"].delete(0, "end")
+            self.fields["folder"].insert(0, os.path.normpath(chosen))
+
     def typed(self):
-        return {key: field.get().strip() for key, field in self.fields.items()}
+        """칸의 값. 자동으로 채운 폴더를 그대로 두었으면 저장하지 않는다. 그래야 다음에도 자동이다."""
+        found = {key: field.get().strip() for key, field in self.fields.items()}
+        if self.local and found["folder"] == self.auto and not self.old.get("folder"):
+            found["folder"] = ""
+        return found
 
     def save(self):
         """config.json에 적고, 이름이나 주소가 바뀌었으면 다시 연결한다. 성공하면 True."""
@@ -706,7 +732,7 @@ class NodeSettings:
         if not self.save():
             return
         if self.local:
-            self.app.connect(tool)
+            self.app.connect(tool, self.fields["folder"].get().strip())
             return
         try:
             realwindow.open_node(self.old["ssh"], self.old["folder"], tool)

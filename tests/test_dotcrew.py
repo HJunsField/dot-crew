@@ -459,6 +459,13 @@ class ConnectTest(unittest.TestCase):
                 self.assertEqual(connect.command("claude", "C:\\a'b")[-1],
                                  "Set-Location -LiteralPath 'C:\\a''b'; & 'claude'")
 
+    def test_each_folder_gets_its_own_tmux_session(self):
+        with mock.patch.object(connect, "found", lambda _: ["claude"]), \
+                mock.patch.object(connect.shutil, "which", lambda _: "tmux"), \
+                mock.patch.object(connect.sessions, "WINDOWS", False):
+            self.assertIn("-s claude-api claude", connect.command("claude", "/w/api")[-1])
+            self.assertIn("-s claude-my-lab claude", connect.command("claude", "/w/my lab")[-1])
+
     def test_this_pc_settings_are_saved(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "config.json")

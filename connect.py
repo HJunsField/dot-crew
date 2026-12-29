@@ -1,5 +1,6 @@
 """[Claude 연결], [Codex 연결]: 깔려 있으면 새 터미널에서 켜고, 없으면 공식 설치 명령을 돌린다."""
 import os
+import re
 import shlex
 import shutil
 
@@ -51,7 +52,8 @@ def command(tool, folder="", install=False):
     else:
         run = shlex.join(found(tool))
         if shutil.which("tmux"):  # tmux 안에서 켜야 창에서 글을 넣을 수 있다
-            run = shlex.join(["tmux", "new-session", "-A", "-s", tool, run])
+            name = re.sub(r"[^0-9A-Za-z가-힣_-]+", "-", os.path.basename(folder.rstrip("/"))).strip("-") or "home"
+            run = shlex.join(["tmux", "new-session", "-A", "-s", f"{tool}-{name}", run])  # 폴더마다 따로
         script = f"cd -- {shlex.quote(folder)} && {run}"
     return ["bash", "-c", script + "; echo; read -r -p 'Enter를 누르면 닫혀요' _"]
 
