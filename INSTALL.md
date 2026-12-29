@@ -162,6 +162,12 @@ hostname -I
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
+방화벽(ufw)을 쓰면 `sudo ufw allow ssh`로 열고, 아래 한 줄로 [+ 노드]에 넣을 주소를 볼 수 있습니다.
+
+```bash
+echo "$(whoami)@$(hostname -I | cut -d' ' -f1)"
+```
+
 VM이라면 네트워크가 이 PC에서 닿는 방식(브리지 또는 호스트 전용)이어야 합니다. 방화벽이 있으면 22번 포트를 열어 주세요.
 
 ### 6-2. 이 PC에서: [+ 노드]

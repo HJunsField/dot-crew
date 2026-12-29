@@ -184,11 +184,13 @@ class App:
         self.redraw()
         self.fit()
 
-    def show_help(self):
+    def show_help(self, section=""):
         if self.help and self.help.root.winfo_exists():
             self.help.root.lift()
         else:
             self.help = HelpWindow(self.root, self.px)
+        if section:
+            self.help.open_section(section)
 
     def add_machine(self, name, address, every=EVERY):
         self.trackers[name] = sessions.Tracker(name)
@@ -524,6 +526,12 @@ class NodeForm:
                              wraplength=app.px(290))
         self.note.pack(fill="x")
         self.field.focus_set()
+        guide = tk.Frame(self.root, bg=PAPER)
+        guide.pack(fill="x", pady=(8, 0))
+        tk.Label(guide, text="노드에서 SSH 여는 법:", bg=PAPER, fg=INK, font=(FONT, 9)).pack(side="left")
+        for text, title in ("리눅스", "노드 준비: 노드가 Linux"), ("Windows", "노드 준비: 노드가 Windows"):
+            tk.Button(guide, text=text, font=(FONT, 8),
+                      command=lambda title=title: self.app.show_help(title)).pack(side="left", padx=(4, 0))
         self.list = tk.Frame(self.root, bg=PAPER)
         self.list.pack(fill="x", pady=(8, 0))
         self.show_nodes()
@@ -605,7 +613,7 @@ class NodeForm:
             self.show_nodes()
             self.note.config(text=f"{name}을(를) 더했어요." + (f" 다만 {why}." if why else ""))
         else:
-            self.note.config(text=f"더하지 않았어요 — {why}. [연결]을 다시 누르세요.")
+            self.note.config(text=f"더하지 않았어요 — {why}. 노드에 SSH가 켜져 있는지 아래에서 확인하고 [연결]을 다시 누르세요.")
 
 
 class NodeSettings:

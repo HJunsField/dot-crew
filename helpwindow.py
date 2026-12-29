@@ -22,6 +22,7 @@ FOLDERS = {"windows": r"$HOME\dot-crew", "linux": "~/dot-crew"}  # 다른 운영
 CLONE = "git clone https://github.com/HJunsField/dot-crew.git {folder}"
 LINUX_NEEDS = "sudo apt update && sudo apt install -y python3-tk python3-pip git openssh-client fonts-nanum libnotify-bin"
 NODE_NEEDS = "sudo apt update && sudo apt install -y openssh-server tmux curl python3 && sudo systemctl enable --now ssh"
+ADDRESS_OF = 'echo "$(whoami)@$(hostname -I | cut -d" " -f1)"'
 FINGERPRINT = "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
 
 # 운영체제를 안 가리는 것은 문자열, 가리는 것은 {"windows": ..., "linux": ...}
@@ -79,7 +80,8 @@ GUIDE = [
          "sudo dnf install -y openssh-server tmux curl python3 && sudo systemctl enable --now sshd"),
         ("Claude Code를 깝니다.", "curl -fsSL https://claude.ai/install.sh | bash"),
         ("한 번 켜서 로그인합니다.", "~/.local/bin/claude"),
-        ("주소를 확인합니다.", "hostname -I"),
+        ("방화벽(ufw)을 쓰면 SSH를 허락합니다. (Rocky는 보통 이미 열려 있습니다)", "sudo ufw allow ssh"),
+        ("나오는 글이 [+ 노드]에 넣을 주소입니다.", ADDRESS_OF),
         ("지문을 적어 둡니다. 연결할 때 견줍니다.", FINGERPRINT),
     ]),
     ("노드 준비: 노드가 Windows", "WSL", [
@@ -244,6 +246,17 @@ class HelpWindow:
             variable.trace_add("write", lambda *_: self.fill())
         self.buttons = []  # 펴진 곳의 [복사]들
         self.choose(self.system)
+
+    def open_section(self, title):
+        """그 제목의 카드만 펴고 거기로 내려간다."""
+        index = 1 + [t for t, _, _ in GUIDE].index(title)
+        for other in list(self.opened):
+            self.toggle(other)
+        self.toggle(index)
+        self.root.update_idletasks()
+        card = self.bodies[index].master
+        self.canvas.yview_moveto(card.winfo_y() / max(1, self.page.winfo_reqheight()))
+        self.root.lift()
 
     def card(self, title, tag, index):
         """접고 펴는 카드 하나. 안쪽 틀을 돌려준다."""
