@@ -11,6 +11,7 @@ from ctypes import wintypes
 from tkinter import messagebox
 
 import config
+import realwindow
 import sender
 import sessions
 import sprites
@@ -25,6 +26,7 @@ GOOD, BAD = BUBBLE["done"], BUBBLE["stopped"]
 FONT = "Malgun Gothic"
 EVERY = 2                        # 초. 상태를 읽는 간격
 REST = 10                        # 초. 계속 닿지 않는 컴퓨터를 두드리는 간격
+SETUP_WAIT = 180                 # 초. 새 노드에 열쇠를 넣는 것을 기다리는 시간
 DOTS = (1, 2, 3)                 # 고를 수 있는 캐릭터 크기
 SEND_WAIT = 12                   # 초. 보낸 뒤 일하기 시작하는 것을 이만큼 기다려 본다
 
@@ -479,54 +481,79 @@ class NodeForm:
         left, top, _, _ = app.work_area()
         x, y = max(left, app.root.winfo_x() - app.px(320)), max(top, app.root.winfo_y())
         self.root.geometry(f"+{x}+{y}")
-        self.fields = []
-        for text in "이름 (캐릭터 아래에 보여요)", "주소 (사용자이름@192.168.0.10)":
-            tk.Label(self.root, text=text, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w").pack(fill="x")
-            field = tk.Entry(self.root, font=(FONT, 10), width=30)
-            field.pack(fill="x", pady=(0, 6))
-            self.fields.append(field)
-        self.button = tk.Button(self.root, text="접속을 확인하고 더하기", font=(FONT, 9), command=self.start)
+        tk.Label(self.root, text="노드 주소 (사용자이름@192.168.0.10)", bg=PAPER, fg=INK, font=(FONT, 9),
+                 anchor="w").pack(fill="x")
+        self.field = tk.Entry(self.root, font=(FONT, 10), width=30)
+        self.field.pack(fill="x", pady=(0, 6))
+        self.field.bind("<Return>", lambda _: self.start())
+        self.button = tk.Button(self.root, text="연결", font=(FONT, 9), command=self.start)
         self.button.pack(anchor="w")
         self.note = tk.Label(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
                              wraplength=app.px(290))
         self.note.pack(fill="x")
-        self.fields[0].focus_set()
+        self.field.focus_set()
 
     def start(self):
-        name, address = (field.get().strip() for field in self.fields)
-        try:
-            taken = [{"name": n, "ssh": "taken"} for n in self.app.watchers]
-            config.check({"local": {"name": " (이 PC) "}, "vms": [*taken, {"name": name, "ssh": address}]})
-        except config.ConfigError as error:
-            self.note.config(text=str(error).replace(f"{len(taken) + 1}번째 노드의 ", ""))
+        if str(self.button["state"]) == "disabled":
             return
+        address = self.field.get().strip()
+        if not config.ADDRESS.fullmatch(address):
+            self.note.config(text="주소는 사용자이름@192.168.0.10 모양이어야 해요.")
+            return
+        name = self.free_name(address)
         self.button.config(state="disabled")
         self.note.config(text="접속해 보는 중…")
         threading.Thread(target=self.try_node, args=(name, address), daemon=True).start()
 
-    def try_node(self, name, address):
+    def free_name(self, address):
+        """주소의 컴퓨터 부분을 이름으로 쓴다. 겹치면 번호를 붙인다."""
+        host = address.rpartition("@")[2][:30]
+        name, number = host, 2
+        while name in self.app.watchers:
+            name, number = f"{host} {number}", number + 1
+        return name
+
+    def try_node(self, name, address, until=0.0):
+        """접속해 본다. until은 열쇠를 넣는 터미널을 기다리는 중일 때의 마감 시각."""
         try:
             import remote
             node = remote.Node(name, address)
-            count, why = len(node.ask()), ""
+            try:
+                node.ask()
+                reached, why = True, ""
+            except sessions.ProbeError as error:  # "unknown"은 접속은 됐는데 claude가 없는 것이다
+                reached, why = error.state != "lost", error.detail
             node.close()
         except ImportError:
-            count, why = 0, "asyncssh를 깔아야 해요 (INSTALL.md)"
-        except sessions.ProbeError as error:
-            count, why = 0, error.detail
-        self.app.calls.put(lambda: self.finish(name, address, count, why))
+            reached, why = False, "asyncssh를 깔아야 해요 (INSTALL.md)"
+            until = -1.0
+        self.app.calls.put(lambda: self.finish(name, address, reached, why, until))
 
-    def finish(self, name, address, count, why):
-        if not why:
+    def finish(self, name, address, reached, why, until=0.0):
+        if not self.root.winfo_exists():
+            return  # 창을 닫았으면 그만둔다
+        if not reached and until == 0.0:  # 처음 실패: 터미널을 열어 열쇠를 넣게 한다
+            try:
+                realwindow.open_setup(address)
+                self.note.config(text="터미널 창에서 yes와 비밀번호를 치세요. 끝나면 알아서 더해요.")
+                until = time.monotonic() + SETUP_WAIT
+            except OSError:
+                until = -1.0
+        if not reached and time.monotonic() < until:
+            self.root.after(3000, lambda: threading.Thread(target=self.try_node, args=(name, address, until),
+                                                           daemon=True).start())
+            return
+        self.button.config(state="normal")
+        if reached:
             try:
                 config.add_node(name, address)
             except (config.ConfigError, OSError) as error:
-                why = f"config.json에 적지 못했어요: {error}"
-        if not why:
+                self.note.config(text=f"config.json에 적지 못했어요: {error}")
+                return
             self.app.add_machine(name, address)
-        if self.root.winfo_exists():
-            self.button.config(state="normal")
-            self.note.config(text=f"더하지 않았어요 — {why}" if why else f"더했어요. 지금 세션이 {count}개 있어요.")
+            self.note.config(text=f"{name}을(를) 더했어요." + (f" 다만 {why}." if why else ""))
+        else:
+            self.note.config(text=f"더하지 않았어요 — {why}. [연결]을 다시 누르세요.")
 
 
 def main():

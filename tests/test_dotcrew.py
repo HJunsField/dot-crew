@@ -23,6 +23,7 @@ import realwindow  # noqa: E402
 import remote  # noqa: E402
 import sender  # noqa: E402
 import sessions  # noqa: E402
+import setup_node  # noqa: E402
 import sprites  # noqa: E402
 from sessions import ProbeError, Session, Tracker  # noqa: E402
 
@@ -437,6 +438,27 @@ class ConfigTest(unittest.TestCase):
                 with open(path, "w") as f:
                     f.write(text)
                 self.assertEqual(config.load_window(path), {})
+
+
+class SetupNodeTest(unittest.TestCase):
+    def test_makes_a_key_and_sends_only_the_public_one(self):
+        with tempfile.TemporaryDirectory() as home:
+            calls = []
+
+            def run(command, **more):
+                calls.append((command, more.get("input")))
+                if command[0] == "ssh-keygen":
+                    for suffix, text in ("", "SECRET"), (".pub", "ssh-ed25519 PUBLIC me"):
+                        with open(command[-1] + suffix, "w") as f:
+                            f.write(text)
+                return mock.Mock(returncode=0)
+
+            with mock.patch.object(setup_node.os.path, "expanduser", lambda _: home), mock.patch("builtins.print"):
+                self.assertTrue(setup_node.setup("me@10.0.0.5", run))
+                self.assertFalse(setup_node.setup("-oProxyCommand=x", run))
+            self.assertEqual([c[0] for c, _ in calls], ["ssh-keygen", "ssh", "ssh"])
+            self.assertEqual(calls[1][0][:3], ["ssh", "--", "me@10.0.0.5"])
+            self.assertEqual(calls[1][1], b"\nssh-ed25519 PUBLIC me\n")
 
 
 class AppSessionTest(unittest.TestCase):

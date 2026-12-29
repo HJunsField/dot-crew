@@ -67,6 +67,14 @@ def open_codex(address, talk):
     return _terminal(start + ["resume", talk])
 
 
+def open_setup(address):
+    """새 터미널에서 setup_node.py를 돌린다."""
+    python = sys.executable
+    if os.path.basename(python).lower() == "pythonw.exe":  # pythonw는 창에 글을 쓰지 못한다
+        python = os.path.join(os.path.dirname(python), "python.exe")
+    return _terminal([python, os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup_node.py"), address])
+
+
 def _terminal(command, startup=None):
     if WINDOWS:
         return subprocess.Popen(command, creationflags=NEW_CONSOLE, startupinfo=startup)

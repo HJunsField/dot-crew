@@ -68,6 +68,11 @@ Claude 데스크톱 앱의 **Code 탭**에서 일한 세션은 `claude` 명령�
 - 채팅(claude.ai, 앱의 채팅 탭)은 이 PC에 기록이 없어 나오지 않습니다.
 - 실제 데스크톱 앱으로는 아직 확인하지 못했습니다.
 
+## 노드 더하기
+
+[+ 노드]에 `사용자이름@주소`를 넣고 [연결]을 누릅니다. 처음 연결하는 컴퓨터면 터미널 창이 뜨니 `yes`와 그 컴퓨터의 비밀번호를 치세요.
+SSH 열쇠를 만들어 넣고, 끝나면 노드가 알아서 더해집니다. 노드에는 SSH 서버가 켜져 있어야 합니다.
+
 ## Codex
 
 이 PC와 노드에서 도는 Codex CLI 세션도 캐릭터로 나옵니다. 이름 뒤에 `· Codex`가 붙습니다. 따로 설정할 것은 없습니다.
@@ -176,6 +181,7 @@ python hooks.py remove "docker"
 | `sessions.py` | 이 PC의 상태 읽기, "다 했어요"와 알림을 정하는 규칙 |
 | `remote.py` | 노드와 SSH로 이야기하기 |
 | `helpwindow.py` | [?] 도움말 창 |
+| `setup_node.py` | 새 노드에 SSH 열쇠 넣기 |
 | `appsessions.py` | Claude 앱 세션 읽기 |
 | `codex.py` | Codex 읽기와 글 넣기 (이 PC와 노드) |
 | `answers.py` | 대화 기록에서 마지막 답 찾기 |
