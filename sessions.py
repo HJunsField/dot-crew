@@ -138,10 +138,8 @@ class Here:
         except ProbeError:
             if cli:
                 raise
-            app = appsessions.look(self.machine, set(), cli)  # claude 명령 없이 Claude 앱이나 Codex만 쓰는 PC
-            if not (app or others or os.path.isdir(os.path.join(HOME, ".claude", "projects"))):
-                raise
-            return app + others
+            # claude 명령이 없는 것은 고장이 아니다 (Claude 앱이나 Codex만 쓰거나, 노드만 보는 PC)
+            return appsessions.look(self.machine, set(), cli) + others
         return found + appsessions.look(self.machine, {s.talk for s in found}, cli) + others
 
     def claude(self):

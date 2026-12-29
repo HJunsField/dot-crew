@@ -389,6 +389,11 @@ class App:
         self.names = sessions.folder_names(cats)
         c.delete("all")
         self.layout = []
+        if not cats:  # 창이 텅 비면 고장 난 것처럼 보인다
+            c.create_text(max(c.winfo_width(), self.cell_w * 3) // 2, self.px(30), fill=FAINT, font=(FONT, 9),
+                          anchor="n", justify="center",
+                          text="아직 보여 줄 세션이 없어요.\nClaude Code, Codex, Claude 앱의 Code 탭에서\n"
+                               "말을 걸면 나타나요. 방법은 [?]")
         columns = max(1, c.winfo_width() // self.cell_w)
         y = 0
         for start in range(0, len(cats), columns):  # 한 줄씩. 이름이 긴 캐릭터가 있으면 그 줄만 높아진다
