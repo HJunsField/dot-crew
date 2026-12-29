@@ -1,6 +1,7 @@
 """python -m unittest discover tests"""
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -438,6 +439,28 @@ class ConfigTest(unittest.TestCase):
                 with open(path, "w") as f:
                     f.write(text)
                 self.assertEqual(config.load_window(path), {})
+
+
+class NodeSettingsTest(unittest.TestCase):
+    def test_change_and_delete_keep_other_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config.json")
+            config.save(path, {"vms": [{"name": "a", "ssh": "me@a", "every": 5}, {"name": "b", "ssh": "me@b"}]})
+            config.update_node("a", {"name": "c", "ssh": "me@c", "folder": "~/my lab"}, path)
+            self.assertEqual(config.load(path)["vms"][0], {"name": "c", "ssh": "me@c", "every": 5, "folder": "~/my lab"})
+            for bad in {"name": "b"}, {"ssh": "-oProxyCommand=x"}, {"name": " "}:
+                with self.assertRaises(config.ConfigError):
+                    config.update_node("c", bad, path)
+            config.update_node("c", None, path)
+            self.assertEqual([vm["name"] for vm in config.load(path)["vms"]], ["b"])
+
+    def test_folder_goes_as_an_argument(self):
+        with mock.patch.object(realwindow, "_terminal") as terminal:
+            realwindow.open_claude("me@a", "~/x; rm -rf y")
+        command = terminal.call_args.args[0]
+        self.assertEqual(command[:4], ["ssh", "-t", "--", "me@a"])
+        words = shlex.split(command[4])
+        self.assertEqual(words[2:], [realwindow.START, "dot-cat", "~/x; rm -rf y", "dot-x-rm--rf-y"])
 
 
 class SetupNodeTest(unittest.TestCase):

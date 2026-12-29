@@ -46,6 +46,8 @@ def check(config):
             raise ConfigError(f'{number}번째 노드는 {{ "name": "이름", "ssh": "사용자@주소" }} 모양이어야 해요.')
         if not ADDRESS.fullmatch(vm["ssh"]):
             raise ConfigError(f"{number}번째 노드의 주소가 이상해요: {vm['ssh']}")
+        if not isinstance(vm.get("folder", ""), str):
+            raise ConfigError(f'{number}번째 노드의 "folder"는 글이어야 해요.')
         names.append(vm["name"])
     for one in [local, *vms]:
         every = one.get("every", 1)
@@ -63,6 +65,22 @@ def add_node(name, address, path=None):
     path = path or CONFIG
     config = load(path)
     config.setdefault("vms", []).append({"name": name, "ssh": address})
+    check(config)
+    save(path, config)
+
+
+def update_node(old, new, path=None):
+    """이름이 old인 노드를 new로 바꾼다. new가 None이면 지운다. new에 없는 설정("every" 등)은 남긴다."""
+    path = path or CONFIG
+    config = load(path)
+    vms = config.get("vms", [])
+    spot = next((i for i, vm in enumerate(vms) if vm["name"] == old), None)
+    if spot is None:
+        raise ConfigError(f"{old} 노드가 config.json에 없어요.")
+    if new is None:
+        del vms[spot]
+    else:
+        vms[spot] = dict(vms[spot], **new)
     check(config)
     save(path, config)
 

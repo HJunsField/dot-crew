@@ -75,6 +75,20 @@ def open_setup(address):
     return _terminal([python, os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup_node.py"), address])
 
 
+# $1 = 작업 폴더, $2 = tmux 이름. 같은 이름이 이미 있으면 거기에 붙는다
+START = r'''case "$1" in "~") folder=$HOME ;; "~/"*) folder=$HOME/${1#??} ;; *) folder=$1 ;; esac
+cd -- "$folder" || { echo "폴더가 없어요: $1"; read -r _; exit 1; }
+PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+exec tmux new-session -A -s "$2" claude'''
+
+
+def open_claude(address, folder):
+    """새 터미널에서 그 노드의 작업 폴더에 들어가 tmux 안에서 claude를 켠다."""
+    folder = folder.strip() or "~"
+    name = "dot-" + (re.sub(r"[^0-9A-Za-z가-힣_-]+", "-", folder.rstrip("/").rpartition("/")[2]).strip("-") or "home")
+    return _terminal(["ssh", "-t", "--", address, shlex.join(["sh", "-c", START, "dot-cat", folder, name])])
+
+
 def _terminal(command, startup=None):
     if WINDOWS:
         return subprocess.Popen(command, creationflags=NEW_CONSOLE, startupinfo=startup)

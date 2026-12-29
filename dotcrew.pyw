@@ -51,6 +51,7 @@ class Watcher(threading.Thread):
         self.machine, self.address, self.every, self.results, self.nudge = name, address, every, results, nudge
         self.node = None                     # SSH 접속. 이 PC면 None
         self.wake = threading.Event()
+        self.stopped = False                 # 노드를 지우거나 바꾸면 참
         self.due = time.monotonic() + 60     # 이때까지 소식이 없으면 보이는 상태를 믿을 수 없다
         if address:
             try:
@@ -62,10 +63,13 @@ class Watcher(threading.Thread):
     def run(self):
         source = self.node or (Missing() if self.address else sessions.Here(self.machine))
         failures = 0
-        while True:
+        while not self.stopped:
             self.wake.clear()
             try:
-                self.results.put((self.machine, source.ask(), None))
+                found = source.ask()
+                if self.stopped:
+                    break
+                self.results.put((self.machine, found, None))
                 failures = 0
             except Exception as error:       # 모르는 오류로 스레드가 죽으면 옛 상태가 영영 남는다
                 if not isinstance(error, sessions.ProbeError):
@@ -77,6 +81,12 @@ class Watcher(threading.Thread):
             pause = REST if failures > 1 else self.every
             self.due = time.monotonic() + pause + sessions.TIMEOUT + 5
             self.wake.wait(pause)
+        if self.node:
+            self.node.close()
+
+    def stop(self):
+        self.stopped = True
+        self.wake.set()
 
 
 class Missing:
@@ -185,6 +195,16 @@ class App:
         self.watchers[name] = Watcher(name, address, every, self.results, self.nudge)
         self.watchers[name].start()
 
+    def remove_machine(self, name):
+        self.watchers.pop(name).stop()
+        del self.trackers[name]
+        for id in [id for id in self.windows if id[0] == name]:
+            self.windows[id].close()
+        for kept in self.sending, self.marks, self.drafts:
+            for id in [id for id in kept if id[0] == name]:
+                del kept[id]
+        self.redraw()
+
     def nudge(self):
         """창을 깨운다. 다른 스레드에서 불러도 된다.
 
@@ -283,6 +303,8 @@ class App:
             self.calls.get()()
         while not self.results.empty():
             machine, found, error = self.results.get()
+            if machine not in self.trackers:
+                continue  # 막 지운 노드의 늦은 소식
             tracker, before = self.trackers[machine], self.trackers[machine].cats
             if error:
                 tracker.fail(error)
@@ -340,6 +362,8 @@ class App:
         threading.Thread(target=work, daemon=True).start()
 
     def delivered(self, id, why, words, before):
+        if id[0] not in self.watchers:
+            return  # 넣는 사이에 지운 노드
         if why:
             self.give_up(id, why, words)
         else:
@@ -480,12 +504,12 @@ class App:
 
 
 class NodeForm:
-    """노드 더하기. 접속이 되는 것을 확인한 뒤에만 config.json에 적는다. 비밀번호는 묻지 않는다."""
+    """노드 더하기와 목록. 접속이 되는 것을 확인한 뒤에만 config.json에 적는다. 비밀번호는 묻지 않는다."""
 
     def __init__(self, app):
         self.app = app
         self.root = tk.Toplevel(app.root, bg=PAPER, padx=10, pady=8)
-        self.root.title("노드 더하기")
+        self.root.title("노드")
         left, top, _, _ = app.work_area()
         x, y = max(left, app.root.winfo_x() - app.px(320)), max(top, app.root.winfo_y())
         self.root.geometry(f"+{x}+{y}")
@@ -500,6 +524,25 @@ class NodeForm:
                              wraplength=app.px(290))
         self.note.pack(fill="x")
         self.field.focus_set()
+        self.list = tk.Frame(self.root, bg=PAPER)
+        self.list.pack(fill="x", pady=(8, 0))
+        self.show_nodes()
+
+    def show_nodes(self):
+        """더해 둔 노드들. [설정]으로 고치거나 지운다."""
+        for old in self.list.winfo_children():
+            old.destroy()
+        try:
+            nodes = config.load().get("vms", [])
+        except config.ConfigError:
+            return
+        for node in nodes:
+            row = tk.Frame(self.list, bg=PAPER)
+            row.pack(fill="x", pady=1)
+            tk.Button(row, text="설정", font=(FONT, 8),
+                      command=lambda node=node: NodeSettings(self, node)).pack(side="right")
+            tk.Label(row, text=f"{node['name']}  {node['ssh']}", bg=PAPER, fg=FAINT, font=(FONT, 8),
+                     anchor="w").pack(side="left")
 
     def start(self):
         if str(self.button["state"]) == "disabled":
@@ -559,9 +602,75 @@ class NodeForm:
                 self.note.config(text=f"config.json에 적지 못했어요: {error}")
                 return
             self.app.add_machine(name, address)
+            self.show_nodes()
             self.note.config(text=f"{name}을(를) 더했어요." + (f" 다만 {why}." if why else ""))
         else:
             self.note.config(text=f"더하지 않았어요 — {why}. [연결]을 다시 누르세요.")
+
+
+class NodeSettings:
+    """노드 하나의 이름, 주소, 작업 폴더. 지우기와 그 폴더에서 claude 켜기."""
+
+    def __init__(self, form, node):
+        self.form, self.app, self.old = form, form.app, node
+        self.root = tk.Toplevel(form.root, bg=PAPER, padx=10, pady=8)
+        self.root.title(f"{node['name']} 설정")
+        self.root.attributes("-topmost", True)
+        self.root.geometry(f"+{form.root.winfo_x()}+{form.root.winfo_y()}")  # 노드 창 위에
+        self.fields = {}
+        for key, label in ("name", "이름"), ("ssh", "주소"), ("folder", "작업 폴더 (비우면 ~)"):
+            tk.Label(self.root, text=label, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w").pack(fill="x")
+            field = self.fields[key] = tk.Entry(self.root, font=(FONT, 10), width=30)
+            field.insert(0, node.get(key, ""))
+            field.pack(fill="x", pady=(0, 6))
+        row = tk.Frame(self.root, bg=PAPER)
+        row.pack(fill="x")
+        for text, command in ("저장", self.save), ("Claude 열기", self.open_claude):
+            tk.Button(row, text=text, font=(FONT, 9), command=command).pack(side="left", padx=(0, 4))
+        tk.Button(row, text="삭제", font=(FONT, 9), command=self.delete).pack(side="right")
+        self.note = tk.Label(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
+                             wraplength=self.app.px(290))
+        self.note.pack(fill="x")
+
+    def typed(self):
+        return {key: field.get().strip() for key, field in self.fields.items()}
+
+    def save(self):
+        """config.json에 적고, 이름이나 주소가 바뀌었으면 다시 연결한다. 성공하면 True."""
+        new, old = self.typed(), self.old
+        try:
+            config.update_node(old["name"], new)
+        except (config.ConfigError, OSError) as error:
+            self.note.config(text=str(error))
+            return False
+        if (new["name"], new["ssh"]) != (old["name"], old["ssh"]):
+            self.app.remove_machine(old["name"])
+            self.app.add_machine(new["name"], new["ssh"], old.get("every", EVERY))
+        self.old = dict(old, **new)
+        self.root.title(f"{new['name']} 설정")
+        self.form.show_nodes()
+        self.note.config(text="저장했어요.")
+        return True
+
+    def open_claude(self):
+        if self.save():
+            try:
+                realwindow.open_claude(self.old["ssh"], self.old["folder"])
+                self.note.config(text="새 터미널에서 열고 있어요.")
+            except OSError:
+                self.note.config(text="ssh나 터미널을 찾지 못해 열 수 없어요.")
+
+    def delete(self):
+        if not messagebox.askyesno("dot-crew", f"{self.old['name']} 노드를 목록에서 지울까요?", parent=self.root):
+            return
+        try:
+            config.update_node(self.old["name"], None)
+        except (config.ConfigError, OSError) as error:
+            self.note.config(text=str(error))
+            return
+        self.app.remove_machine(self.old["name"])
+        self.form.show_nodes()
+        self.root.destroy()
 
 
 def main():
