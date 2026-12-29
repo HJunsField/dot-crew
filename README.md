@@ -14,7 +14,7 @@
 
 ## 파이썬 없이 켜기 (Windows)
 
-`dot-crew-windows.zip`이 있으면 파이썬을 깔지 않아도 됩니다.
+[**dot-crew-windows.zip 받기**](https://github.com/HJunsField/dot-crew/raw/main/download/dot-crew-windows.zip) — 파이썬을 깔지 않아도 됩니다. (Wine에서 만든 미리보기 빌드이고, 실제 Windows에서는 아직 확인 전입니다. 최신 코드는 `python build.py`로 다시 만드세요.)
 
 1. 원하는 폴더에 압축을 풉니다. (`dot-crew` 폴더째로 두세요. exe만 따로 옮기면 안 켜집니다.)
 2. **`dot-crew.exe`** 를 두 번 누릅니다. 서명이 없는 프로그램이라 "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행**.
