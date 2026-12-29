@@ -23,6 +23,7 @@ from catwindow import CatWindow, NodeWindow
 from helpwindow import HelpWindow
 import tasks
 from workwindow import WorkWindow
+import toast
 from toast import Toaster
 
 TICK = 600                       # 밀리초. 그림 두 장을 번갈아 보이는 간격
@@ -159,12 +160,14 @@ class App:
                                f"+{self.root.winfo_screenheight() - self.root.winfo_height()}")
         self.fit()
         self.handle = wintypes.HWND(int(self.root.wm_frame(), 16))
-        self.toaster = Toaster(int(self.root.wm_frame(), 16))
-        self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.toaster = Toaster(sprites.ICO)
+        self.hidden = []  # 알림 영역으로 숨길 때 같이 숨긴 창들
+        self.root.protocol("WM_DELETE_WINDOW", self.hide)
         self.local = local.get("name", "내 PC")  # 이 PC. 따로 더하지 않아도 늘 첫 노드다
         self.add_machine(self.local, None, local.get("every", EVERY))
         for vm in settings.get("vms", []):
             self.add_machine(vm["name"], vm["ssh"], vm.get("every", EVERY))
+        self.watch_tray()
         self.tick()
 
     def cell_width(self):
@@ -456,6 +459,32 @@ class App:
     def wheel(self, event):
         if self.canvas.winfo_height() < self.cats_h:
             self.canvas.yview_scroll(-1 if event.num == 4 or event.delta > 0 else 1, "units")
+
+    def hide(self):
+        """[X]: 알림 영역으로 숨기고 계속 돈다. 숨길 곳이 없으면 끝낸다."""
+        if not self.toaster.tray:
+            self.quit()
+            return
+        windows = [self.root, *(w for w in self.root.winfo_children() if isinstance(w, tk.Toplevel))]
+        self.hidden = [w for w in windows if w.state() != "withdrawn"]
+        for window in self.hidden:
+            window.withdraw()
+
+    def unhide(self):
+        for window in self.hidden:
+            if window.winfo_exists():
+                window.deiconify()
+        self.hidden = []
+        style.raise_window(self.root)
+
+    def watch_tray(self):
+        """알림 영역 아이콘에서 온 것을 받는다."""
+        while not self.toaster.events.empty():
+            if self.toaster.events.get() == "quit":
+                self.quit()
+                return
+            self.unhide()
+        self.root.after(150, self.watch_tray)
 
     def quit(self):
         for talk in self.talks.values():
@@ -992,6 +1021,8 @@ def main():
         settings = config.load()
     except config.ConfigError as error:
         messagebox.showerror("dot-crew", f"config.json이 이상해서 켜지 못했어요.\n{error}")
+        return
+    if toast.show_running():  # 알림 영역에 숨어 있으면 그것을 보여 주고 끝낸다
         return
     App(settings, config.load_window()).root.mainloop()
 

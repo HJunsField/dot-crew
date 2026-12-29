@@ -31,6 +31,7 @@ GUIDE = [
         ("캐릭터는 아바타를 만든 만큼만 있습니다. 터미널 세션의 상태는 그 PC의 첫 캐릭터가 알려 줍니다.", None),
         ("캐릭터를 누르면 작업 창이 열립니다. 터미널에서 켠 세션의 답은 그 터미널에서 봅니다.", None),
         ("창은 가장자리를 끌어 키우고, 캐릭터는 Ctrl+휠로 키웁니다. Esc는 창 닫기.", None),
+        ("Windows에서 캐릭터 창의 [X]는 작업 표시줄 오른쪽(∧)으로 숨깁니다. 아이콘을 누르면 열고, 우클릭 → [종료]로 끕니다.", None),
     ]),
     ("작업 시키기", "작업 창", [
         ("캐릭터('시켜 주세요')를 누르거나, [+] 목록에서 그 PC의 [작업]을 누릅니다.", None),
@@ -121,7 +122,7 @@ GUIDE = [
     }),
     ("관리 · 설치", "업데이트 · 삭제", {
         "windows": [
-            ("새 버전을 받고 창을 다시 켭니다.", "cd {folder}; git pull"),
+            ("새 버전: 알림 영역 아이콘 우클릭 → [종료] 뒤에 받고 다시 켭니다.", "cd {folder}; git pull"),
             ("새 PC에 깝니다: Python과 Git. 끝나면 PowerShell을 새로 엽니다.", "winget install Python.Python.3.13 Git.Git"),
             ("+저장소를 받습니다.", CLONE),
             ("+부품을 깔고 바로가기를 만듭니다.", "cd {folder}; python -m pip install --target libs -r requirements.txt; python shortcut.py"),

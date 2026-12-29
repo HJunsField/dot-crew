@@ -57,7 +57,7 @@ class WorkWindow:
         self.about.pack(fill="x")
 
         bottom = self.row(side="bottom")
-        self.send_button = style.button(bottom, "보내기 (Ctrl+Enter)", self.send, primary=True)
+        self.send_button = style.button(bottom, "보내기 (Ctrl+Enter)", self.send_soon, primary=True)
         self.send_button.pack(side="right")
         self.stop_button = style.button(bottom, "중지", self.stop)
         self.stop_button.pack(side="right", padx=4)
@@ -66,7 +66,7 @@ class WorkWindow:
         self.state.pack(side="right", padx=4)
         self.input = tk.Text(self.root, height=4, width=10, font=(FONT, 10), wrap="word", undo=True)
         self.input.pack(side="bottom", fill="x", pady=(4, 0))
-        self.input.bind("<Control-Return>", lambda _: self.send() or "break")
+        self.input.bind("<Control-Return>", lambda _: self.send_soon() or "break")
 
         # 허락을 물을 때만 보인다
         self.asking = tk.Frame(self.root, bg=ACCENT, padx=8, pady=6)
@@ -376,6 +376,11 @@ class WorkWindow:
             self.update()
             self.root.after(200, self.tick)
 
+    def send_soon(self):
+        """조합 중인 한글까지 칸에 들어온 다음에 보낸다."""
+        style.commit_ime(self.input)
+        self.root.after(30, lambda: self.root.winfo_exists() and self.send())
+
     def send(self):
         if self.talk.send(self.input.get("1.0", "end-1c"), self.folder.get(), self.mode.get()):
             self.input.delete("1.0", "end")
@@ -453,14 +458,18 @@ def ask_avatar(window, title, name, role):
     pick(role)
 
     def done():
+        style.commit_ime(entry)  # 조합 중인 채로 창이 없어지면 그 글자가 다음 칸에 들어간다
         result.append((entry.get().strip()[:20], chosen[0]))
         top.destroy()
     row = tk.Frame(top, bg=PAPER)
     row.pack(fill="x", pady=(6, 0))
     style.button(row, "확인", done, primary=True).pack(side="right")
-    style.button(row, "취소", top.destroy).pack(side="right", padx=4)
+    def cancel():
+        style.commit_ime(entry)
+        top.destroy()
+    style.button(row, "취소", cancel).pack(side="right", padx=4)
     top.bind("<Return>", lambda _: done())
-    top.bind("<Escape>", lambda _: top.destroy())
+    top.bind("<Escape>", lambda _: cancel())
     style.front(top)
     entry.focus_set()
     top.wait_window()

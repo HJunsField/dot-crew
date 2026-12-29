@@ -761,6 +761,29 @@ class AppTest(unittest.TestCase):
             finally:
                 app.quit()
 
+    def test_close_button_hides_to_the_tray_and_keeps_running(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import demo
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "CONFIG", os.path.join(folder, "c.json")), \
+                mock.patch.object(config, "WINDOW", os.path.join(folder, "w.json")), \
+                mock.patch.object(sessions, "ask_here", lambda machine: []):
+            config.save(config.CONFIG, {})
+            app = demo.load_app().App({"vms": []})
+            try:
+                app.open_work("내 PC")
+                app.root.update()
+                app.toaster.tray = True
+                app.hide()
+                app.root.update()
+                self.assertEqual({app.root.state(), app.work[0].root.state()}, {"withdrawn"})
+                app.toaster.events.put("open")
+                app.watch_tray()
+                app.root.update()
+                self.assertEqual(app.work[0].root.state(), "normal")
+                self.assertNotEqual(app.root.state(), "withdrawn")
+            finally:
+                app.quit()
+
     def test_window_opens_with_an_avatar_for_each_job(self):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import demo

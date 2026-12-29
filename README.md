@@ -23,7 +23,9 @@ git clone https://github.com/HJunsField/dot-crew.git
 1. `dot-crew\windows\dot-crew.exe`를 두 번 누릅니다. (exe만 따로 옮기면 안 켜집니다.)
 2. 같은 폴더의 `바탕화면에 아이콘 만들기.cmd`를 한 번 누르면 바탕 화면에 캐릭터 얼굴 아이콘이 생깁니다.
 
-`git clone`·`git pull`로 받으면 처음 켤 때 "실행할까요?" 확인 창이 안 뜹니다. GitHub의 **Download ZIP**으로 받았다면 뜨는데, 압축을 풀기 전에 zip의 **속성 → 차단 해제**를 누르면 안 뜹니다. 새 버전을 받을 때는 dot-crew를 끄고 `git pull` 하세요.
+`git clone`·`git pull`로 받으면 처음 켤 때 "실행할까요?" 확인 창이 안 뜹니다. GitHub의 **Download ZIP**으로 받았다면 뜨는데, 압축을 풀기 전에 zip의 **속성 → 차단 해제**를 누르면 안 뜹니다. 새 버전을 받을 때는 dot-crew를 **종료**하고 `git pull` 하세요.
+
+캐릭터 창의 **[X]** 는 끄지 않고 작업 표시줄 오른쪽 알림 영역(∧)으로 숨깁니다. 작업은 계속 돌고 알림도 옵니다. 아이콘을 누르면 다시 열리고, **우클릭 → 종료**로 끕니다.
 
 설정은 `%LOCALAPPDATA%\dot-crew`에 저장되어 새 버전으로 폴더를 바꿔도 남습니다. Claude Code·Codex와 `ssh`는 파이썬과 별개로 PC에 있어야 합니다.
 

@@ -1,4 +1,5 @@
 """모든 창이 같이 쓰는 색과 단추. 색은 캐릭터 그림의 크림색 바탕에 맞춘다."""
+import os
 import tkinter as tk
 
 PAPER, INK, FAINT = "#f6f1e7", "#3b3038", "#8a7f86"
@@ -37,6 +38,24 @@ class Note(tk.Label):
         else:
             self.pack_forget()
             self.holder.config(height=1)  # 비운 틀은 스스로 줄지 않는다
+
+
+def commit_ime(widget):
+    """조합 중인 한글을 지금 글로 확정한다. 안 그러면 마지막 글자가 늦게 들어가 빠지거나 순서가 섞인다."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        user32, imm = ctypes.WinDLL("user32"), ctypes.WinDLL("imm32")
+        user32.GetFocus.restype = wintypes.HWND
+        imm.ImmGetContext.restype, imm.ImmGetContext.argtypes = wintypes.HANDLE, [wintypes.HWND]
+        imm.ImmNotifyIME.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD]
+        imm.ImmReleaseContext.argtypes = [wintypes.HWND, wintypes.HANDLE]
+        window = user32.GetFocus()
+        context = window and imm.ImmGetContext(window)
+        if context:
+            imm.ImmNotifyIME(context, 0x15, 0x1, 0)  # NI_COMPOSITIONSTR, CPS_COMPLETE
+            imm.ImmReleaseContext(window, context)
+    widget.update()  # 확정한 글자가 칸에 들어갈 때까지
 
 
 def front(window):
