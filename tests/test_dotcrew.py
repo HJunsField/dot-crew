@@ -2,6 +2,7 @@
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -480,11 +481,41 @@ class NodeSettingsTest(unittest.TestCase):
 
     def test_folder_goes_as_an_argument(self):
         with mock.patch.object(realwindow, "_terminal") as terminal:
-            realwindow.open_claude("me@a", "~/x; rm -rf y")
+            realwindow.open_node("me@a", "~/x; rm -rf y")
         command = terminal.call_args.args[0]
         self.assertEqual(command[:4], ["ssh", "-t", "--", "me@a"])
         words = shlex.split(command[4])
-        self.assertEqual(words[2:], [realwindow.START, "dot-cat", "~/x; rm -rf y", "dot-x-rm--rf-y"])
+        self.assertEqual(words[2:], [realwindow.START, "dot-cat", "~/x; rm -rf y", "dot-x-rm--rf-y", "claude"])
+
+
+@unittest.skipUnless(os.name != "nt" and shutil.which("sh"), "노드의 sh 스크립트")
+class NodeStartTest(unittest.TestCase):
+    """노드에서 돌릴 스크립트를 가짜 curl, tmux와 함께 진짜 sh로 돌린다."""
+
+    def run_start(self, answer):
+        with tempfile.TemporaryDirectory() as home:
+            fake = os.path.join(home, "fake")
+            os.makedirs(fake)
+            tools = {"curl": "echo \"mkdir -p $HOME/.local/bin; printf '#!/bin/sh\\n' > $HOME/.local/bin/claude; "
+                             "chmod +x $HOME/.local/bin/claude\"",
+                     "tmux": 'echo "TMUX $@"', "bash": "exec /bin/sh"}
+            for name, body in tools.items():
+                with open(os.path.join(fake, name), "w") as f:
+                    f.write("#!/bin/sh\n" + body + "\n")
+                os.chmod(os.path.join(fake, name), 0o755)
+            script = realwindow.START.replace("/usr/local/bin:", "")  # 이 PC의 진짜 curl이 앞서지 않게
+            done = subprocess.run(["sh", "-c", script, "x", "~", "dot-home", "claude"], input=answer,
+                                  capture_output=True, text=True, timeout=20,
+                                  env={"HOME": home, "PATH": fake + ":/usr/bin:/bin"})
+            return done.stdout
+
+    def test_installs_after_yes_then_starts_in_tmux(self):
+        self.assertIn("TMUX new-session -A -s dot-home", self.run_start("\n"))
+
+    def test_no_means_no(self):
+        out = self.run_start("n\n")
+        self.assertIn("설치할까요", out)
+        self.assertNotIn("TMUX", out)
 
 
 class SetupNodeTest(unittest.TestCase):

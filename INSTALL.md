@@ -194,7 +194,6 @@ notepad config.json
 
 ```json
 {
-  "always_on_top": true,
   "local": { "name": "내 PC" },
   "vms": [
     { "name": "docker", "ssh": "사용자이름@192.168.0.10" },

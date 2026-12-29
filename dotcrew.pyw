@@ -18,7 +18,7 @@ import sender
 import sessions
 import sprites
 import style
-from catwindow import CatWindow
+from catwindow import CatWindow, NodeWindow
 from helpwindow import HelpWindow
 from toast import Toaster
 
@@ -39,7 +39,7 @@ def empty_words():
     found = " · ".join(f"{name} {'✓' if ok else '✗'}" for name, ok in
                        (("Claude Code", sessions.find_claude()), ("Codex", codex.command())))
     return ("내 PC는 자동으로 연결돼 있어요.\n" + found + " · Claude 앱은 설치 없이\n\n"
-            "아래 [Claude 연결]이나 [Codex 연결]을 누르고 말을 걸면 나타나요.")
+            "[+] → 내 PC [설정]에서 켜고 말을 걸면 나타나요.")
 
 
 class Watcher(threading.Thread):
@@ -121,22 +121,14 @@ class App:
 
         self.place, self.moved = place, None             # 파일에 적힌 창 자리, 바로 앞 순간의 창 자리
         self.tall, self.expected = place.get("height"), None  # 사용자가 정한 높이, 우리가 정한 높이
-        self.top = tk.BooleanVar(value=place.get("always_on_top", settings.get("always_on_top", True)))
         bar = tk.Frame(self.root, bg=PAPER)
         bar.pack(fill="x")
         self.summary = tk.Label(bar, bg=PAPER, fg=FAINT, font=(FONT, 9), anchor="w", text="캐릭터를 부르는 중…")
-        tk.Checkbutton(bar, text="항상 위", variable=self.top, command=self.apply_top, bg=PAPER, fg=INK,
-                       activebackground=PAPER, font=(FONT, 9)).pack(side="right")
         style.button(bar, "+", lambda: NodeForm(self), size=8, width=2).pack(side="right")
         self.help = None
         style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
         self.shelf = tk.Frame(self.root, bg=PAPER)  # 캐릭터가 앉는 자리
-        links = tk.Frame(self.root, bg=PAPER)
-        links.pack(side="bottom", fill="x", padx=4, pady=4)
-        for tool in "claude", "codex":
-            style.button(links, f"{'Claude' if tool == 'claude' else 'Codex'} 연결",
-                         lambda tool=tool: self.connect(tool), size=8).pack(side="left", fill="x", expand=True, padx=2)
         self.shelf.pack(fill="both", expand=True)
         self.scroll = tk.Scrollbar(self.shelf)
         self.canvas = tk.Canvas(self.shelf, bg=PAPER, highlightthickness=0, yscrollcommand=self.scroll.set,
@@ -154,7 +146,7 @@ class App:
         self.canvas.bind("<Control-Button-4>", lambda _: self.zoom(1))
         self.canvas.bind("<Control-Button-5>", lambda _: self.zoom(-1))
 
-        self.apply_top()
+        self.root.attributes("-topmost", True)  # 늘 다른 창 위에
         self.icon = tk.PhotoImage(master=self.root, file=sprites.ICON)
         self.root.iconphoto(True, self.icon)
         self.root.update()
@@ -251,9 +243,6 @@ class App:
 
     # ---- 창 자리 ----
 
-    def apply_top(self):
-        self.root.attributes("-topmost", self.top.get())
-
     def work_area(self):
         """이 창이 있는 모니터에서 작업 표시줄을 뺀 자리 (왼쪽, 위, 오른쪽, 아래). 없는 자리면 가장 가까운 모니터."""
         if not sessions.WINDOWS:
@@ -298,7 +287,7 @@ class App:
             return
         height = self.root.winfo_height()
         now = dict(x=self.root.winfo_x(), y=self.root.winfo_y(), width=self.root.winfo_width(),
-                   height=self.tall, always_on_top=self.top.get(), dot=self.dot)
+                   height=self.tall, dot=self.dot)
         if now == self.moved and height != self.expected:  # 사용자가 높이를 바꿨다
             self.tall = now["height"] = height
             self.fit()
@@ -527,7 +516,8 @@ class App:
             self.windows[id].root.lift()
             self.windows[id].load()
         else:
-            self.windows[id] = CatWindow(self, s)
+            # key가 ""인 캐릭터는 세션이 아니라 "못 읽었다"는 자리다. 답 칸 대신 연결 단추를 보여 준다
+            self.windows[id] = (CatWindow if s.key else NodeWindow)(self, s)
         self.redraw()
 
     def seen(self, id):
@@ -648,7 +638,7 @@ class NodeForm:
                 return
             self.app.add_machine(name, address)
             self.show_nodes()
-            self.note.config(text=f"{name}을(를) 더했어요." + (f" 다만 {why}." if why else ""))
+            self.note.config(text=f"{name}을(를) 더했어요." + (f" 다만 {why}. 캐릭터를 눌러 설치하세요." if why else ""))
         else:
             self.note.config(text=f"더하지 않았어요 — {why}. 노드에 SSH가 켜져 있는지 아래에서 확인하고 [연결]을 다시 누르세요.")
 
@@ -676,7 +666,8 @@ class NodeSettings:
             field.bind("<Return>", lambda _: self.save())
         row = tk.Frame(self.root, bg=PAPER)
         row.pack(fill="x")
-        for text, command in ("저장", self.save), ("Claude 열기", self.open_claude):
+        for text, command in (("저장", self.save), ("Claude 연결", lambda: self.open_tool("claude")),
+                              ("Codex 연결", lambda: self.open_tool("codex"))):
             style.button(row, text, command, primary=text == "저장").pack(side="left", padx=(0, 4))
         if not self.local:
             style.button(row, "삭제", self.delete).pack(side="right")
@@ -711,14 +702,14 @@ class NodeSettings:
         self.note.config(text="저장했어요.")
         return True
 
-    def open_claude(self):
+    def open_tool(self, tool):
         if not self.save():
             return
         if self.local:
-            self.app.connect("claude")
+            self.app.connect(tool)
             return
         try:
-            realwindow.open_claude(self.old["ssh"], self.old["folder"])
+            realwindow.open_node(self.old["ssh"], self.old["folder"], tool)
             self.note.config(text="새 터미널에서 열고 있어요.")
         except OSError:
             self.note.config(text="ssh나 터미널을 찾지 못해 열 수 없어요.")

@@ -75,18 +75,36 @@ def open_setup(address):
     return _terminal([python, os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup_node.py"), address])
 
 
-# $1 = 작업 폴더, $2 = tmux 이름. 같은 이름이 이미 있으면 거기에 붙는다
-START = r'''case "$1" in "~") folder=$HOME ;; "~/"*) folder=$HOME/${1#??} ;; *) folder=$1 ;; esac
-cd -- "$folder" || { echo "폴더가 없어요: $1"; read -r _; exit 1; }
-PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
-exec tmux new-session -A -s "$2" claude'''
+# $1 = 작업 폴더, $2 = tmux 이름, $3 = claude나 codex. 없으면 묻고 깐 뒤 켠다. 같은 tmux 이름이 있으면 거기에 붙는다
+START = r'''PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+stop() { echo "$1"; echo "Enter를 누르면 닫혀요."; read -r _; exit 1; }
+if ! command -v "$3" >/dev/null 2>&1; then
+    printf '이 노드에 %s가 없어요. 설치할까요? [Y/n] ' "$3"; read -r answer
+    case "$answer" in [nN]*) exit 0 ;; esac
+    command -v curl >/dev/null 2>&1 || stop "curl이 필요해요: sudo apt install -y curl"
+    case "$3" in
+        claude) curl -fsSL https://claude.ai/install.sh | bash ;;
+        codex) curl -fsSL https://chatgpt.com/codex/install.sh | sh ;;
+    esac
+    command -v "$3" >/dev/null 2>&1 || stop "설치하지 못했어요. 위의 글을 확인하세요."
+fi
+tool=$(command -v "$3")
+if ! command -v tmux >/dev/null 2>&1; then
+    echo "글을 넣으려면 tmux가 필요해 깝니다. sudo 비밀번호를 물을 수 있어요."
+    sudo apt-get install -y tmux || sudo dnf install -y tmux
+fi
+case "$1" in "~") folder=$HOME ;; "~/"*) folder=$HOME/${1#??} ;; *) folder=$1 ;; esac
+cd -- "$folder" || stop "폴더가 없어요: $1"
+command -v tmux >/dev/null 2>&1 && exec tmux new-session -A -s "$2" "$tool"
+exec "$tool"'''
 
 
-def open_claude(address, folder):
-    """새 터미널에서 그 노드의 작업 폴더에 들어가 tmux 안에서 claude를 켠다."""
+def open_node(address, folder, tool="claude"):
+    """새 터미널에서 그 노드에 SSH로 들어가 claude나 codex를 켠다. 없으면 먼저 묻고 깐다."""
     folder = folder.strip() or "~"
-    name = "dot-" + (re.sub(r"[^0-9A-Za-z가-힣_-]+", "-", folder.rstrip("/").rpartition("/")[2]).strip("-") or "home")
-    return _terminal(["ssh", "-t", "--", address, shlex.join(["sh", "-c", START, "dot-cat", folder, name])])
+    name = re.sub(r"[^0-9A-Za-z가-힣_-]+", "-", folder.rstrip("/").rpartition("/")[2]).strip("-") or "home"
+    name = f"dot-{name}" if tool == "claude" else f"dot-{tool}-{name}"
+    return _terminal(["ssh", "-t", "--", address, shlex.join(["sh", "-c", START, "dot-cat", folder, name, tool])])
 
 
 def _terminal(command, startup=None):

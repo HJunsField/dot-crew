@@ -8,6 +8,7 @@ import unicodedata
 from tkinter import font
 
 import answers
+import config
 import realwindow
 import sender
 import sessions
@@ -40,6 +41,9 @@ class CatWindow:
         self.back_button = self.button(bar, "◀ 앞의 답", lambda: self.turn_page(-1), "right")
 
         bottom = self.row(side="bottom")
+        tk.Label(self.root, text="[보내기]: 아래 칸의 지시를 넣어요 · [터미널에서 열기]: 화면을 직접 봐요 (허락 누르기)",
+                 bg=PAPER, fg=FAINT, font=(FONT, 8), anchor="w", justify="left",
+                 wraplength=app.px(450)).pack(side="bottom", fill="x")
         self.send_button = self.button(bottom, "보내기 (Ctrl+Enter)", self.send)
         self.terminal_button = self.button(bottom, "터미널에서 열기", self.open_real)
         self.note = self.label(side="bottom")
@@ -317,6 +321,75 @@ class CatWindow:
         self.app.windows.pop(self.id, None)
         self.root.destroy()
         self.view.forget()
+
+
+class NodeWindow:
+    """세션을 하나도 못 읽은 컴퓨터의 창. 까닭과, 거기서 Claude·Codex를 깔고 켜는 단추."""
+
+    def __init__(self, app, s):
+        self.app, self.id = app, (s.machine, s.key)
+        watcher = app.watchers[s.machine]
+        self.address = watcher.address
+        self.root = tk.Toplevel(app.root, bg=PAPER, padx=12, pady=10)
+        self.root.title(f"{s.machine} 연결")
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.root.bind("<Escape>", lambda _: self.close())
+        self.root.attributes("-topmost", True)
+        x, y = max(0, app.root.winfo_x() - app.px(392)), app.root.winfo_y()
+        self.root.geometry(f"+{x}+{y}")
+
+        def label(size, color, bold=False):
+            made = tk.Label(self.root, bg=PAPER, fg=color, font=(FONT, size, "bold" if bold else "normal"),
+                            anchor="w", justify="left", wraplength=app.px(350))
+            made.pack(fill="x", pady=2)
+            return made
+        self.title, self.how = label(10, INK, True), label(9, INK)
+        row = tk.Frame(self.root, bg=PAPER)
+        row.pack(fill="x", pady=6)
+        self.buttons = [style.button(row, f"{name} 연결", lambda tool=tool: self.connect(tool), primary=True)
+                        for tool, name in (("claude", "Claude"), ("codex", "Codex"))]
+        for made in self.buttons:
+            made.pack(side="left", padx=(0, 6))
+        self.note = label(8, FAINT)
+        self.refresh()
+
+    def refresh(self):
+        s = self.app.trackers[self.id[0]].cats.get(self.id[1])
+        if s is None:
+            self.title.config(text=f"{self.id[0]} — 연결됐어요")
+            self.how.config(text="세션에서 말을 한 번 걸면 캐릭터가 나타나요. 이 창은 닫아도 돼요.")
+            return
+        self.title.config(text=f"{self.id[0]} — {s.detail or sessions.LABEL[s.state]}")
+        if s.state == "lost":
+            self.how.config(text="노드가 켜져 있고 SSH가 되는지 먼저 확인하세요. 되면 알아서 다시 이어져요.")
+        else:
+            self.how.config(text="아래 단추를 누르면 새 터미널이 열려요. 없으면 설치할지 묻고 깐 뒤 켭니다. "
+                                 "처음이면 그 창에서 로그인하세요." if self.address else
+                                 "아래 단추를 누르면 이 PC에서 켭니다. 없으면 설치할지 물어요.")
+        for made in self.buttons:
+            made.config(state="disabled" if s.state == "lost" else "normal")
+
+    def connect(self, tool):
+        if not self.address:
+            self.app.connect(tool)
+            return
+        folder = ""
+        try:
+            folder = next((vm.get("folder", "") for vm in config.load().get("vms", []) if vm["name"] == self.id[0]), "")
+        except config.ConfigError:
+            pass
+        try:
+            realwindow.open_node(self.address, folder, tool)
+            self.note.config(text="새 터미널에서 진행하세요.")
+        except OSError:
+            self.note.config(text="ssh나 터미널을 찾지 못해 열 수 없어요.")
+
+    def load(self):
+        self.refresh()
+
+    def close(self):
+        self.app.windows.pop(self.id, None)
+        self.root.destroy()
 
 
 class AnswerView:
