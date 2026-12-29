@@ -591,9 +591,14 @@ class TaskTest(unittest.TestCase):
     def test_codex_talks_through_the_app_server(self):
         codex = self.driver("codex")
         codex.read({"id": 1, "result": {}})
+        self.assertEqual(codex.send[-1]["method"], "account/read")
+        out = tasks.Codex("읽기만", "", "hi", "")  # 로그인이 없으면 대화를 만들지 않는다
+        out.read({"id": 2, "result": {"account": None, "requiresOpenaiAuth": True}})
+        self.assertEqual((out.done, out.send, out.out[0][0]), (True, [], "error"))
+        codex.read({"id": 2, "result": {"account": {"type": "apiKey"}, "requiresOpenaiAuth": True}})
         self.assertEqual(codex.send[-1]["method"], "thread/start")
         self.assertEqual(codex.send[-1]["params"]["approvalPolicy"], "on-request")
-        codex.read({"id": 2, "result": {"thread": {"id": "t1"}}})
+        codex.read({"id": 3, "result": {"thread": {"id": "t1"}}})
         self.assertEqual((codex.session, codex.send[-1]["method"]), ("t1", "turn/start"))
         codex.read({"id": 0, "method": "item/commandExecution/requestApproval", "params": {"command": "curl x"}})
         what, answer = codex.asks[0]
@@ -747,8 +752,6 @@ class AppTest(unittest.TestCase):
                 self.assertEqual((cards(), "시켜 주세요" in shown()), (1, True))
                 app.open_work("내 PC")
                 window, = app.work
-                window.draw_terminals()
-                self.assertEqual(window.terms.winfo_children()[1].cget("text"), "guru · 쉬는 중")
                 tracker.update([Session("내 PC", "1", "busy", "/home/guru", pid=5),
                                 Session("내 PC", "2", "waiting", "/home/web", pid=6, detail="명령 허락")])
                 self.assertEqual((cards(), "답 기다려요!" in shown(), "web · 명령 허락" in shown()), (1, True, True))

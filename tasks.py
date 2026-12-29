@@ -126,7 +126,9 @@ class Codex:
 
     def read(self, event):
         method, number, params = event.get("method"), event.get("id"), event.get("params") or {}
-        if method and number is not None:
+        if "error" in event and number == 2 and not method:  # account/read를 모르는 옛 Codex는 그냥 시작한다
+            self._begin()
+        elif method and number is not None:
             self._asked(method, number, params)
         elif method == "item/started" and params.get("item", {}).get("type") == "commandExecution":
             self.out.append(("tool", params["item"].get("command", "")))
@@ -144,18 +146,28 @@ class Codex:
         elif "error" in event:
             self.done = True
             self.out.append(("error", event["error"].get("message", "실패했어요")))
-        elif number == 1:
-            thread = {**self.settings}
-            if self.folder:
-                thread["cwd"] = self.folder
-            if self.resume:
-                thread["threadId"] = self.resume
+        elif number == 1:  # 대화를 만들기 전에 로그인부터 본다. 아니면 실패한 빈 세션이 남는다
             self.send += [{"method": "initialized"},
-                          {"id": 2, "method": "thread/resume" if self.resume else "thread/start", "params": thread}]
+                          {"id": 2, "method": "account/read", "params": {"refreshToken": False}}]
         elif number == 2:
+            account = event["result"]
+            if account.get("requiresOpenaiAuth") and not account.get("account"):
+                self.done = True
+                self.out.append(("error", "Codex에 로그인이 안 돼 있어요. 아래 [설치·로그인]을 눌러 로그인한 뒤 다시 보내세요."))
+            else:
+                self._begin()
+        elif number == 3:
             self.session = event["result"]["thread"]["id"]
-            self.send.append({"id": 3, "method": "turn/start",
+            self.send.append({"id": 4, "method": "turn/start",
                               "params": {"threadId": self.session, "input": [{"type": "text", "text": self.prompt}]}})
+
+    def _begin(self):
+        thread = {**self.settings}
+        if self.folder:
+            thread["cwd"] = self.folder
+        if self.resume:
+            thread["threadId"] = self.resume
+        self.send.append({"id": 3, "method": "thread/resume" if self.resume else "thread/start", "params": thread})
 
     def _asked(self, method, number, params):
         def answer(result_yes, result_no):
@@ -187,6 +199,7 @@ class Talk:
         self.tool, self.address = tool, address  # 주소가 None이면 이 PC
         self.lines = []     # (종류, 글). 창은 늘어난 만큼만 읽어 간다
         self.session = self.folder = ""
+        self.started = set()  # 이 대화창이 만든 세션 번호들. 터미널 세션으로 또 세지 않는다
         self.process = None
         self.running = self.stopping = self.missing = False
         self.round = 0      # [새 대화]를 누를 때마다 는다
@@ -283,6 +296,7 @@ class Talk:
                     continue
                 if mine == self.round:
                     self.session = driver.session or self.session
+                    self.started.add(self.session)
                     self.lines.extend(driver.out)
                     self.asks.extend(driver.asks)
                 failed |= any(kind == "error" for kind, _ in driver.out)

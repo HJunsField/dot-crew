@@ -8,7 +8,6 @@ from tkinter import messagebox, simpledialog
 import config
 import connect
 import realwindow
-import sessions
 import sprites
 import style
 import tasks
@@ -39,8 +38,7 @@ class WorkWindow:
             style.button(top, f"+ {tool.capitalize()}", lambda tool=tool: self.add_tab(tool),
                          size=8).pack(side="left", padx=(0, 4))
         self.tabs = self.row()  # 이 작업의 세션들
-        line2 = self.line2 = self.row()
-        self.terms, self.listed = tk.Frame(self.root, bg=PAPER), []  # 이 PC에서 켜 둔 터미널 세션이 있을 때만 보인다
+        line2 = self.row()
         style.button(line2, "새 대화", self.clear, size=8).pack(side="left")
         tk.Label(line2, text="탭: 두 번 눌러 이름 · 끌어서 자리 바꾸기 · 밖에 놓으면 따로, 다른 창에 놓으면 합치기", bg=PAPER, fg=FAINT,
                  font=(FONT, 7)).pack(side="right")
@@ -373,27 +371,8 @@ class WorkWindow:
         elif not failed and self.setup_button.winfo_manager():
             self.setup_button.pack_forget()
 
-    def draw_terminals(self):
-        found = self.app.terminals(self.machine)
-        names = sessions.folder_names(found)
-        listed = [(s.key, names[s.machine, s.key], s.state) for s in found]
-        if listed == self.listed:
-            return
-        self.listed = listed
-        for old in self.terms.winfo_children():
-            old.destroy()
-        if not found:
-            self.terms.pack_forget()
-            return
-        tk.Label(self.terms, text="켜 둔 터미널", bg=PAPER, fg=FAINT, font=(FONT, 8)).pack(side="left", padx=(0, 4))
-        for s in found[:4]:
-            style.button(self.terms, f"{names[s.machine, s.key] or '세션'} · {sessions.LABEL[s.state]}",
-                         lambda s=s: self.app.open(s), primary=s.state in ("waiting", "done", "stopped"), size=8).pack(side="left", padx=(0, 4))
-        self.terms.pack(fill="x", pady=(0, 4), before=self.line2)
-
     def tick(self):
         if self.root.winfo_exists():
-            self.draw_terminals()
             self.update()
             self.root.after(200, self.tick)
 

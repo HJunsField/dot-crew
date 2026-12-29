@@ -11,6 +11,7 @@ import tkinter as tk
 from ctypes import wintypes
 from tkinter import filedialog, messagebox
 
+import codex
 import config
 import connect
 import realwindow
@@ -292,6 +293,9 @@ class App:
 
     def open_work(self, machine, number=1):
         """그 아바타의 작업 창. 열려 있으면 모두 앞으로, 없으면 허락을 기다리거나 일하는 세션부터 연다."""
+        for s in self.terminals(machine):  # 터미널의 "다 했어요"는 캐릭터를 누르면 본 것으로 친다
+            self.trackers[machine].seen(s.key)
+        self.redraw()
         for window in self.work_of(machine, number):
             style.raise_window(window.root)
         if self.work_of(machine, number):
@@ -593,7 +597,9 @@ class App:
 
     def machine_state(self, machine, working, found):
         """PC의 첫 캐릭터가 보일 (상태, 작은 말). 급한 것이 이긴다: 답 대기 > 완료 > 오류 > 일 중 > 끊김."""
-        ours = [s for s in found if s.machine == machine]
+        started = {id for talk in self.talks.values() for id in talk.started if id}  # 작업 창이 만든 것은 뺀다
+        ours = [s for s in found if s.machine == machine and s.talk.removeprefix(codex.MARK) not in started
+                and s.key.rpartition(":")[2] not in started]
         order = "waiting", "done", "stopped", "busy", "lost", "unknown"
         best = min((s for s in ours if s.state in order), key=lambda s: order.index(s.state), default=None)
         if not best or order.index(working if working in order else "unknown") < order.index(best.state):

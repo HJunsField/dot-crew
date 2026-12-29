@@ -28,8 +28,7 @@ FINGERPRINT = "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
 GUIDE = [
     ("사용법", "", [
         ("캐릭터는 아바타를 만든 만큼만 있습니다. 터미널 세션의 상태는 그 PC의 첫 캐릭터가 알려 줍니다.", None),
-        ("터미널 세션은 작업 창의 '켜 둔 터미널'에서 열어 답을 읽고, 글을 써서 Ctrl+Enter로 보냅니다.", None),
-        ("[터미널에서 열기]: 그 세션의 터미널을 띄웁니다. 허락(y/n)을 누를 때 씁니다.", None),
+        ("캐릭터를 누르면 작업 창이 열립니다. 터미널에서 켠 세션의 답은 그 터미널에서 봅니다.", None),
         ("창은 가장자리를 끌어 키우고, 캐릭터는 Ctrl+휠로 키웁니다. Esc는 창 닫기.", None),
     ]),
     ("작업 시키기", "작업 창", [
@@ -51,7 +50,7 @@ GUIDE = [
             ("Claude가 이미 깔려 있으면: 켜기만", "claude"),
             ("Codex가 이미 깔려 있으면: 켜기만", "codex"),
             ("Claude 데스크톱 앱의 Code 탭은 설치 없이 '· 앱'으로 나옵니다. 보기만 됩니다.", None),
-            ("Codex를 --no-daemon으로 켜면 허락 대기 표시와 터미널에서 열기가 안 됩니다.", None),
+            ("Codex를 --no-daemon으로 켜면 허락 대기 표시가 안 됩니다.", None),
         ]
         for system, claude, codex_ in (
             ("windows", INSTALL["claude", True], INSTALL["codex", True]),
@@ -72,9 +71,6 @@ GUIDE = [
          'ssh {address} "umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys"'),
         ("상태 보기: 몇 초마다 묻습니다. 노드에서는 SSH로 같은 것을 합니다.", "claude agents --json --all"),
         ("상태 보기: Claude 앱과 Codex는 기록 파일(~/.claude/projects, ~/.codex/sessions)을 읽기만 합니다.", None),
-        ("글 넣기 (Claude): tmux 칸에 붙여 넣고 보냅니다. Windows의 내 PC는 콘솔에 직접 넣습니다.",
-         "tmux load-buffer - ; tmux paste-buffer -p ; tmux send-keys C-x Enter"),
-        ("글 넣기 (Codex): Codex의 대기열에 넣습니다.", "codex queue --thread 세션번호 --message=글"),
         ("노드의 [Claude 연결]: 없으면 물어보고 깐 뒤, tmux 안에서 켭니다.",
          "ssh -t {address} \"curl -fsSL https://claude.ai/install.sh | bash\""),
         ("노드의 [Codex 연결]도 같습니다.", "ssh -t {address} \"curl -fsSL https://chatgpt.com/codex/install.sh | sh\""),
