@@ -46,6 +46,7 @@ class CatWindow:
                  wraplength=app.px(450)).pack(side="bottom", fill="x")
         self.send_button = self.button(bottom, "보내기 (Ctrl+Enter)", self.send)
         self.terminal_button = self.button(bottom, "터미널에서 열기", self.open_real)
+        self.button(bottom, "작업 창", lambda: app.open_work(s.machine), "right")
         self.note = self.label(side="bottom")
         self.text = tk.Text(self.root, height=6, width=10, font=(FONT, 10), wrap="word", undo=True)
         self.text.pack(side="bottom", fill="x", pady=4)
@@ -348,6 +349,7 @@ class NodeWindow:
         row.pack(fill="x", pady=6)
         self.buttons = [style.button(row, f"{name} 연결", lambda tool=tool: self.connect(tool), primary=True)
                         for tool, name in (("claude", "Claude"), ("codex", "Codex"))]
+        self.buttons.append(style.button(row, "작업 창", lambda: app.open_work(s.machine)))
         for made in self.buttons:
             made.pack(side="left", padx=(0, 6))
         self.note = style.Note(self.root, bg=PAPER, fg=FAINT, font=(FONT, 8), anchor="w")

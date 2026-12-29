@@ -11,7 +11,6 @@ import tkinter as tk
 from ctypes import wintypes
 from tkinter import filedialog, messagebox
 
-import codex
 import config
 import connect
 import realwindow
@@ -21,6 +20,7 @@ import sprites
 import style
 from catwindow import CatWindow, NodeWindow
 from helpwindow import HelpWindow
+from workwindow import WorkWindow
 from toast import Toaster
 
 TICK = 600                       # 밀리초. 그림 두 장을 번갈아 보이는 간격
@@ -31,16 +31,9 @@ FONT = "Malgun Gothic"
 EVERY = 2                        # 초. 상태를 읽는 간격
 REST = 10                        # 초. 계속 닿지 않는 컴퓨터를 두드리는 간격
 SETUP_WAIT = 180                 # 초. 새 노드에 열쇠를 넣는 것을 기다리는 시간
+PC = "@pc"  # 세션이 아니라 PC를 나타내는 캐릭터의 key
 DOTS = (1, 2, 3)                 # 고를 수 있는 캐릭터 크기
 SEND_WAIT = 12                   # 초. 보낸 뒤 일하기 시작하는 것을 이만큼 기다려 본다
-
-
-def empty_words():
-    """캐릭터가 없을 때의 안내. 내 PC에서 무엇이 잡혔는지 같이 보여 준다."""
-    found = " · ".join(f"{name} {'✓' if ok else '✗'}" for name, ok in
-                       (("Claude Code", sessions.find_claude()), ("Codex", codex.command())))
-    return ("내 PC는 자동으로 연결돼 있어요.\n" + found + " · Claude 앱은 설치 없이\n\n"
-            "[+] → 내 PC [설정]에서 켜고 말을 걸면 나타나요.")
 
 
 class Watcher(threading.Thread):
@@ -127,6 +120,8 @@ class App:
         self.summary = tk.Label(bar, bg=PAPER, fg=FAINT, font=(FONT, 9), anchor="w", text="캐릭터를 부르는 중…")
         style.button(bar, "+", self.show_nodes, size=8, width=2).pack(side="right")
         self.help = self.nodes = None
+        self.work, self.talks = {}, {}  # 열린 작업 창, (PC, 주소, 도구) → 대화
+        self.working = set()
         style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
         self.shelf = tk.Frame(self.root, bg=PAPER)  # 캐릭터가 앉는 자리
@@ -236,6 +231,17 @@ class App:
         self.trackers[name] = sessions.Tracker(name)
         self.watchers[name] = Watcher(name, address, every, self.results, self.nudge)
         self.watchers[name].start()
+        self.layout = None  # 세션이 없어도 새 PC의 캐릭터가 바로 보이게
+
+    def working_now(self):
+        """작업 창에서 시킨 일이 도는 PC들."""
+        return {machine for (machine, _, _), talk in self.talks.items() if talk.running}
+
+    def open_work(self, machine):
+        if machine in self.work:
+            style.raise_window(self.work[machine].root)
+        else:
+            self.work[machine] = WorkWindow(self, machine)
 
     def remove_machine(self, name):
         self.watchers.pop(name).stop()
@@ -322,6 +328,8 @@ class App:
             self.canvas.yview_scroll(-1 if event.num == 4 or event.delta > 0 else 1, "units")
 
     def quit(self):
+        for talk in self.talks.values():
+            talk.stop()  # 시킨 일이 주인 없이 남지 않게
         for watcher in self.watchers.values():
             if watcher.node:
                 watcher.node.close()
@@ -361,7 +369,7 @@ class App:
             if now > mark[3]:
                 del self.marks[id]
                 changed = True
-        if changed or self.layout is None:
+        if changed or self.layout is None or self.working != self.working_now():
             self.redraw()
         self.frame ^= 1
         for item, state, role in self.layout:
@@ -460,13 +468,13 @@ class App:
     def redraw(self):
         """캐릭터 목록이 바뀌었을 때만 부른다. 평소에는 그림만 바꾼다."""
         cats, c = sessions.in_order(self.cats()), self.canvas
+        # PC마다 늘 캐릭터 하나가 맨 앞에 있다(내 PC가 처음). 누르면 작업 창
+        self.working = self.working_now()
+        cats = [sessions.Session(name, PC, "busy" if name in self.working else "idle")
+                for name in self.watchers] + cats
         self.names = sessions.folder_names(cats)
         c.delete("all")
         self.layout = []
-        if not cats:  # 창이 텅 비면 고장 난 것처럼 보인다
-            c.create_text(max(c.winfo_width(), self.cell_w * 3) // 2, self.px(30), fill=FAINT, font=(FONT, 9),
-                          anchor="n", justify="center",
-                          text=empty_words())
         columns = max(1, c.winfo_width() // self.cell_w)
         y = 0
         for start in range(0, len(cats), columns):  # 한 줄씩. 이름이 긴 캐릭터가 있으면 그 줄만 높아진다
@@ -481,7 +489,7 @@ class App:
         if max(y, self.px(140)) != self.cats_h:
             self.cats_h = max(y, self.px(140))
             self.root.after_idle(self.settle)
-        count = {state: sum(s.state == state for s in cats) for state in sessions.ORDER}
+        count = {state: sum(s.state == state for s in cats if s.key != PC) for state in sessions.ORDER}
         self.summary.config(text=f"답변 대기 {count['waiting']} · 완료 {count['done']} · 일 중 {count['busy']}")
 
     def draw_cat(self, s, tag, x):
@@ -493,6 +501,8 @@ class App:
                                            justify="center", width=self.cell_w - self.px(8), tags=(tag, *tags))
         paint, big = BUBBLE.get(s.state), sessions.LABEL[s.state]
         small = s.detail if s.state in (*BUBBLE, "idle", "unknown") else ""  # 끊긴 까닭은 누르면 보인다
+        if s.key == PC:
+            big = sessions.LABEL["busy"] if s.state == "busy" else "시켜 주세요"
         if id in self.marks:
             paint, big, small, _ = self.marks[id]
         y, color = -self.px(9), INK if paint else FAINT
@@ -509,6 +519,8 @@ class App:
         y = sprites.HEIGHT * self.dot + self.px(1)
         why = sender.why_not(s)
         can = f"✕ {sender.WHY_NOT[why][0]}" if why else "✎ 글 넣기"
+        if s.key == PC:
+            can = "✎ 작업 시키기"
         for text, color, size in (s.machine, FAINT, 9), (self.names[id], INK, 9), (can, FAINT, 7):
             if text:
                 y = self.canvas.bbox(write(y, text, color, size))[3]
@@ -527,6 +539,9 @@ class App:
 
     def open(self, s):
         """그 세션의 창을 연다. 이미 열려 있으면 앞으로 가져와 다시 읽는다."""
+        if s.key == PC:
+            self.open_work(s.machine)
+            return
         id = s.machine, s.key
         if self.failed(id):
             del self.marks[id]
@@ -599,6 +614,8 @@ class NodeForm:
         row = tk.Frame(self.list, bg=PAPER)  # 이 PC는 늘 첫 줄에, 설정 없이 연결돼 있다
         row.pack(fill="x", pady=1)
         style.button(row, "설정", lambda: NodeSettings(self, None), size=8).pack(side="right")
+        style.button(row, "작업", lambda: self.app.open_work(self.app.local), primary=True, size=8).pack(side="right",
+                                                                                                   padx=4)
         tools = "  ".join(f"{name} {'✓' if connect.found(tool) else '✗'}" for tool, name in
                           (("claude", "Claude"), ("codex", "Codex")))
         tk.Label(row, text=f"{self.app.local}  자동 연결 · {tools}", bg=PAPER, fg=INK, font=(FONT, 8),
@@ -607,6 +624,8 @@ class NodeForm:
             row = tk.Frame(self.list, bg=PAPER)
             row.pack(fill="x", pady=1)
             style.button(row, "설정", lambda node=node: NodeSettings(self, node), size=8).pack(side="right")
+            style.button(row, "작업", lambda name=node["name"]: self.app.open_work(name), primary=True,
+                         size=8).pack(side="right", padx=4)
             tk.Label(row, text=f"{node['name']}  {node['ssh']}", bg=PAPER, fg=FAINT, font=(FONT, 8),
                      anchor="w").pack(side="left")
 

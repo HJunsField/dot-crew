@@ -19,6 +19,7 @@ import catwindow  # noqa: E402
 import codex  # noqa: E402
 import config  # noqa: E402
 import connect  # noqa: E402
+import tasks  # noqa: E402
 import style  # noqa: E402
 import fake_node  # noqa: E402
 import helpwindow  # noqa: E402
@@ -559,6 +560,106 @@ class NoteTest(unittest.TestCase):
                 self.assertLessEqual(below.winfo_y(), empty + 1)
         finally:
             root.destroy()
+
+
+class TaskTest(unittest.TestCase):
+    def test_arguments(self):
+        self.assertEqual(tasks.arguments("claude", "파일 수정", "ab-1")[-2:], ["--resume", "ab-1"])
+        self.assertEqual(tasks.arguments("codex", "읽기만")[-3:], ["-s", "read-only", "-"])
+        self.assertEqual(tasks.arguments("codex", "파일 수정", "ab-1")[-3:], ["resume", "ab-1", "-"])
+        self.assertNotIn("--resume", tasks.arguments("claude", "파일 수정", "--x"))
+        for tool in tasks.MODES:
+            self.assertNotIn("dangerously", " ".join(tasks.arguments(tool, tasks.DEFAULT_MODE)))
+
+    def test_reads_both_tools(self):
+        session, found = tasks.read("claude", {"type": "assistant", "session_id": "s1", "message": {"content": [
+            {"type": "text", "text": "안녕"}, {"type": "tool_use", "name": "Bash", "input": {"command": "ls"}}]}})
+        self.assertEqual((session, found), ("s1", [("answer", "안녕"), ("tool", "Bash ls")]))
+        self.assertEqual(tasks.read("codex", {"type": "thread.started", "thread_id": "t1"}), ("t1", []))
+        self.assertEqual(tasks.read("codex", {"type": "item.completed",
+                                              "item": {"type": "agent_message", "text": "끝"}})[1], [("answer", "끝")])
+
+
+@unittest.skipUnless(os.name != "nt" and shutil.which("sh"), "노드의 sh 스크립트")
+class NodeTaskTest(unittest.TestCase):
+    """노드의 스크립트를 가짜 claude와 함께 ssh 없이 sh로 돌린다."""
+
+    def talk(self, home, body):
+        fake = os.path.join(home, ".local", "bin")
+        os.makedirs(fake)
+        if body:
+            with open(os.path.join(fake, "claude"), "w") as f:
+                f.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(os.path.join(fake, "claude"), 0o755)
+        real = subprocess.Popen
+
+        def popen(command, **options):
+            self.assertEqual(command[0], "ssh")
+            return real(["sh", "-c", command[-1]], env={"HOME": home, "PATH": "/usr/bin:/bin"}, **options)
+        patch = mock.patch.object(tasks.subprocess, "Popen", popen)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return tasks.Talk("claude", "me@node")
+
+    def wait(self, check, seconds=10):
+        end = time.time() + seconds
+        while not check() and time.time() < end:
+            time.sleep(0.05)
+        self.assertTrue(check())
+
+    def test_prompt_goes_in_answer_comes_back_and_conversation_continues(self):
+        with tempfile.TemporaryDirectory() as home:
+            talk = self.talk(home, 'read -r p || true\necho "{\\"type\\":\\"assistant\\",\\"session_id\\":\\"s1\\",'
+                                   '\\"message\\":{\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"$p $*\\"}]}}"')
+            for _ in range(2):
+                self.assertTrue(talk.send("hello; rm -rf x", "~", "읽기만"))
+                self.wait(lambda: not talk.running)
+            answers = [text for kind, text in talk.lines if kind == "answer"]
+            self.assertIn("hello; rm -rf x -p", answers[0])
+            self.assertNotIn("--resume", answers[0])
+            self.assertIn("--resume s1", answers[1])
+            self.assertEqual(talk.lines[-1], ("info", "끝났어요."))
+
+    def test_stop_kills_the_tool_and_what_it_started(self):
+        with tempfile.TemporaryDirectory() as home:
+            mark = os.path.join(home, "late")
+            talk = self.talk(home, f"echo started\n(sleep 2; touch {mark}) &\nsleep 30")
+            talk.send("x", "~", "읽기만")
+            time.sleep(0.7)
+            talk.stop()
+            self.wait(lambda: not talk.running)
+            time.sleep(2)
+            self.assertFalse(os.path.exists(mark))
+            self.assertEqual(talk.lines[-1], ("info", "중지했어요."))
+
+    def test_missing_tool_and_folder_are_said(self):
+        with tempfile.TemporaryDirectory() as home:
+            talk = self.talk(home, "")
+            talk.send("x", "~", "읽기만")
+            self.wait(lambda: not talk.running)
+            self.assertTrue(talk.missing)
+            self.assertEqual(talk.lines[-1][0], "error")
+
+
+@unittest.skipUnless(os.name != "nt" and shutil.which("sh"), "sh가 가짜 도구를 맡는다")
+class LocalTaskTest(unittest.TestCase):
+    def test_runs_in_the_folder_and_stop_ends_it(self):
+        line = '{"type":"result","session_id":"s9","result":"ok"}'
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tasks.sessions, "WINDOWS", False):
+            for body, stop in (("cat >got; echo '%s'" % line, False), ("echo go; sleep 30", True)):
+                with mock.patch.object(tasks.connect, "found", lambda _: ["sh", "-c", body, "x"]):
+                    talk = tasks.Talk("claude")
+                    self.assertTrue(talk.send("안녕; 'x'", folder, "읽기만"))
+                    if stop:
+                        time.sleep(0.5)
+                        talk.stop()
+                    end = time.time() + 10
+                    while talk.running and time.time() < end:
+                        time.sleep(0.05)
+                    self.assertFalse(talk.running)
+                    self.assertEqual(talk.lines[-1], ("info", "중지했어요." if stop else "끝났어요."))
+            with open(os.path.join(folder, "got"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "안녕; 'x'")
 
 
 class SetupNodeTest(unittest.TestCase):
