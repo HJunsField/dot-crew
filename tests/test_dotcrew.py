@@ -755,9 +755,11 @@ class AppTest(unittest.TestCase):
                 window.put(third, -50, -50)
                 popped = app.work[1]
                 popped.root.geometry("+0+0")
-                window.root.geometry("+700+0")
+                window.root.geometry("+560+0")
                 popped.root.update()
-                popped.put(third, window.root.winfo_rootx() + 40, window.root.winfo_rooty() + 40)  # 다시 합치기
+                # 두 창이 겹치는 화면에서도 되게, 끌던 창에 가리지 않는 오른쪽 끝에 놓는다
+                x = window.root.winfo_rootx() + window.root.winfo_width() - 40
+                popped.put(third, x, window.root.winfo_rooty() + 40)  # 다시 합치기
                 self.assertEqual((app.work, window.own()), ([window], [third, ("codex", 1), first]))
                 window.root.iconify()
                 app.open_work("내 PC", 2)  # 아바타를 누르면 최소화한 창이 다시 올라온다
