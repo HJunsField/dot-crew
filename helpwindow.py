@@ -19,12 +19,13 @@ FIELDS = [("address", "노드 주소", "사용자이름@192.168.0.10"), ("name",
 FOLDERS = {"windows": r"$HOME\dot-crew", "linux": "~/dot-crew"}  # 다른 운영체제를 볼 때의 폴더 보기
 CLONE = "git clone https://github.com/HJunsField/dot-crew.git {folder}"
 LINUX_NEEDS = "sudo apt update && sudo apt install -y python3-tk python3-pip git openssh-client fonts-nanum libnotify-bin"
-NODE_NEEDS = "sudo apt update && sudo apt install -y openssh-server tmux curl python3 && sudo systemctl enable --now ssh"
+NODE_NEEDS = "sudo apt update && sudo apt install -y openssh-server tmux curl python3"
 ADDRESS_OF = 'echo "$(whoami)@$(hostname -I | cut -d" " -f1)"'
 FINGERPRINT = "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
 
 # 운영체제를 안 가리는 단계는 목록, 가리는 것은 {"windows": ..., "linux": ...}
 # 단계는 (설명, 명령). 명령이 None이면 설명만 보인다. 명령 하나는 한 번에 붙여 넣어도 되는 것만 담는다.
+# 설명이 "+"로 시작하면 앞 단계와 한 묶음이다 (1-1, 1-2).
 GUIDE = [
     ("사용법", "", [
         ("캐릭터는 아바타를 만든 만큼만 있습니다. 터미널 세션의 상태는 그 PC의 첫 캐릭터가 알려 줍니다.", None),
@@ -45,10 +46,10 @@ GUIDE = [
         system: [
             ("내 PC의 작업 폴더는 자동으로 채워집니다. 다른 폴더는 적거나 [폴더 찾기]로 고른 뒤 누르세요.", None),
             ("[+] → 내 PC [설정]의 [Claude 연결] / [Codex 연결]을 누릅니다. 없으면 물어보고 깔아 줍니다. 처음엔 로그인하세요.", None),
-            ("[Claude 연결]이 설치할 때 실행하는 명령", claude),
-            ("[Codex 연결]이 설치할 때 실행하는 명령", codex_),
-            ("Claude가 이미 깔려 있으면: 켜기만", "claude"),
-            ("Codex가 이미 깔려 있으면: 켜기만", "codex"),
+            ("Claude를 깝니다. ([Claude 연결]이 설치할 때 실행하는 명령)", claude),
+            ("+Claude를 켭니다.", "claude"),
+            ("Codex를 깝니다. ([Codex 연결]이 설치할 때 실행하는 명령)", codex_),
+            ("+Codex를 켭니다.", "codex"),
             ("Claude 데스크톱 앱의 Code 탭은 설치 없이 '· 앱'으로 나옵니다. 보기만 됩니다.", None),
             ("Codex를 --no-daemon으로 켜면 허락 대기 표시가 안 됩니다.", None),
         ]
@@ -59,60 +60,61 @@ GUIDE = [
     ("노드 연결", "다른 컴퓨터", [
         ("창 위 [+]에 사용자이름@주소를 넣고 [연결].  처음이면 뜨는 터미널에 yes와 비밀번호를 칩니다.", "{address}"),
         ("목록의 [설정]에서 이름, 주소, 작업 폴더를 바꾸고, [Claude 연결] / [Codex 연결]로 그 폴더에서 켭니다. 없으면 깔아 줍니다.", None),
-        ("직접 켤 때: tmux 안에서 켜야 창에서 글을 넣을 수 있습니다. Ctrl+B, D로 나옵니다.",
+        ("직접 켤 때: tmux 안에서 켜면 터미널을 닫아도 계속 돕니다. Ctrl+B, D로 나옵니다.",
          "tmux new -s work -c {work} claude"),
     ]),
     ("자동으로 실행되는 명령", "무엇을 하나", [
         ("작업 창의 Claude: 지시와 허락 답은 표준 입력으로 주고받습니다.",
          "claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio"),
-        ("작업 창의 Codex: 같은 방식입니다.", "codex app-server"),
+        ("+작업 창의 Codex: 같은 방식입니다.", "codex app-server"),
         ("[+] 연결: SSH 열쇠가 없으면 만듭니다.", "ssh-keygen -q -t ed25519"),
-        ("[+] 연결: 공개 열쇠를 노드에 넣습니다. 비밀번호는 ssh가 직접 받습니다.",
+        ("+[+] 연결: 공개 열쇠를 노드에 넣습니다. 비밀번호는 ssh가 직접 받습니다.",
          'ssh {address} "umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys"'),
         ("상태 보기: 몇 초마다 묻습니다. 노드에서는 SSH로 같은 것을 합니다.", "claude agents --json --all"),
         ("상태 보기: Claude 앱과 Codex는 기록 파일(~/.claude/projects, ~/.codex/sessions)을 읽기만 합니다.", None),
-        ("노드의 [Claude 연결]: 없으면 물어보고 깐 뒤, tmux 안에서 켭니다.",
+        ("노드의 [Claude 연결]: 없으면 물어보고 깝니다.",
          "ssh -t {address} \"curl -fsSL https://claude.ai/install.sh | bash\""),
-        ("노드의 [Codex 연결]도 같습니다.", "ssh -t {address} \"curl -fsSL https://chatgpt.com/codex/install.sh | sh\""),
-        ("설치 뒤 켜는 명령", "ssh -t {address} tmux new-session -A -s dot-폴더 claude"),
+        ("+노드의 [Codex 연결]: 없으면 물어보고 깝니다.",
+         "ssh -t {address} \"curl -fsSL https://chatgpt.com/codex/install.sh | sh\""),
+        ("+깔린 뒤 tmux 안에서 켭니다.", "ssh -t {address} tmux new-session -A -s dot-폴더 claude"),
     ]),
     ("노드 준비: 노드가 Linux", "노드에서", [
-        ("Ubuntu / Debian: SSH를 깔고 켭니다.", NODE_NEEDS),
-        ("Rocky / RHEL: SSH를 깔고 켭니다.",
-         "sudo dnf install -y openssh-server tmux curl python3 && sudo systemctl enable --now sshd"),
-        ("SSH가 이미 깔려 있으면: 켜기만 (Ubuntu / Debian)", "sudo systemctl enable --now ssh"),
-        ("SSH가 이미 깔려 있으면: 켜기만 (Rocky / RHEL)", "sudo systemctl enable --now sshd"),
-        ("Claude Code를 깔고 한 번 켜서 로그인합니다.", "curl -fsSL https://claude.ai/install.sh | bash"),
-        ("Claude Code가 이미 깔려 있으면: 켜기만", "claude"),
-        ("Codex가 이미 깔려 있으면: 켜기만", "codex"),
-        ("Codex 로그인 뒤 127.0.0.1:1455에 연결할 수 없으면: 이 PC에서 이렇게 들어가 codex를 다시 켭니다. "
-         "([설치·로그인]으로 켜면 저절로 이어집니다.)", "ssh -L 1455:127.0.0.1:1455 {address}"),
-        ("방화벽(ufw)을 쓰면 SSH를 허락합니다.", "sudo ufw allow ssh"),
+        ("Ubuntu / Debian: SSH를 깝니다.", NODE_NEEDS),
+        ("+Ubuntu / Debian: SSH를 켭니다.", "sudo systemctl enable --now ssh"),
+        ("Rocky / RHEL: SSH를 깝니다.", "sudo dnf install -y openssh-server tmux curl python3"),
+        ("+Rocky / RHEL: SSH를 켭니다.", "sudo systemctl enable --now sshd"),
         ("나오는 글이 [+]에 넣을 주소입니다.", ADDRESS_OF),
         ("지문을 적어 둡니다. 처음 연결할 때 견줍니다.", FINGERPRINT),
+        ("방화벽(ufw)을 쓰면 SSH를 허락합니다.", "sudo ufw allow ssh"),
+        ("Claude Code를 깝니다.", "curl -fsSL https://claude.ai/install.sh | bash"),
+        ("+Claude Code를 켭니다. 처음엔 로그인하세요.", "claude"),
+        ("Codex를 깝니다.", "curl -fsSL https://chatgpt.com/codex/install.sh | sh"),
+        ("+Codex를 켭니다. 처음엔 로그인하세요.", "codex"),
+        ("+로그인 뒤 127.0.0.1:1455에 연결할 수 없으면: 이 PC에서 이렇게 들어가 codex를 다시 켭니다. "
+         "([설치·로그인]으로 켜면 저절로 이어집니다.)", "ssh -L 1455:127.0.0.1:1455 {address}"),
     ]),
     ("노드 준비: 노드가 Windows", "WSL", [
         ("Windows는 그 안의 WSL(Ubuntu)을 노드로 씁니다. Windows 11 22H2 이상.", None),
         ("관리자 PowerShell: WSL을 깔고 다시 시작합니다.", "wsl --install"),
         ("PowerShell: 네트워크를 mirrored로 바꿉니다. 이미 .wslconfig가 있으면 직접 고치세요.",
          'Add-Content "$env:USERPROFILE\\.wslconfig" "[wsl2]`nnetworkingMode=mirrored"'),
-        ("관리자 PowerShell: 22번 포트를 허락합니다.",
+        ("+관리자 PowerShell: 22번 포트를 허락합니다.",
          "New-NetFirewallHyperVRule -Name dot-crew-ssh -DisplayName dot-crew-ssh -Direction Inbound "
          "-VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 22"),
-        ("WSL을 껐다 켭니다.", "wsl --shutdown; wsl"),
+        ("+WSL을 껐다 켭니다.", "wsl --shutdown; wsl"),
         ("그다음은 WSL 안에서 '노드가 Linux'의 Ubuntu 순서대로. systemctl 오류면 /etc/wsl.conf의 [boot]에 systemd=true.",
          None),
         ("주소는 그 Windows의 IP입니다. WSL 창을 하나 켜 두세요.", "ipconfig"),
     ]),
     ("문제 해결", "안 될 때", {
         system: [
-            ("캐릭터가 안 나와요: 그 세션에서 말을 한 번 걸어야 나옵니다.", None),
+            ("터미널 세션의 상태가 안 보여요: 그 세션에서 말을 한 번 걸어야 잡힙니다.", None),
             ("'연결 끊김': 노드가 켜져 있는지, SSH가 되는지 봅니다.", "ssh {address} exit"),
-            ("가상 머신(VMware 등)이 안 붙어요: 이 PC에서 22번 포트가 닿는지 봅니다.",
+            ("+가상 머신(VMware 등)이 안 붙어요: 이 PC에서 22번 포트가 닿는지 봅니다.",
              "Test-NetConnection {host} -Port 22" if system == "windows" else "nc -vz {host} 22"),
-            ("안 닿으면 노드 안에서: SSH가 켜져 있는지(active), 주소가 맞는지 봅니다.",
+            ("+안 닿으면 노드 안에서: SSH가 켜져 있는지(active), 주소가 맞는지 봅니다.",
              "systemctl is-active ssh; hostname -I"),
-            ("노드를 다시 만들어 지문이 바뀐 것이 맞을 때", "ssh-keygen -R {host}"),
+            ("+노드를 다시 만들어 지문이 바뀐 것이 맞을 때", "ssh-keygen -R {host}"),
             ("창이 이상해요: 오류 글을 보면서 켭니다.", f"cd {{folder}}{joint} {python} dotcrew.pyw"),
         ]
         for system, joint, python in (("windows", ";", "python"), ("linux", " &&", "python3"))
@@ -120,21 +122,21 @@ GUIDE = [
     ("관리 · 설치", "업데이트 · 삭제", {
         "windows": [
             ("새 버전을 받고 창을 다시 켭니다.", "cd {folder}; git pull"),
-            ("새 PC에 깔기 1: Python과 Git. 끝나면 PowerShell을 새로 엽니다.", "winget install Python.Python.3.13 Git.Git"),
-            ("새 PC에 깔기 2", CLONE),
-            ("새 PC에 깔기 3", "cd {folder}; python -m pip install --target libs -r requirements.txt; python shortcut.py"),
+            ("새 PC에 깝니다: Python과 Git. 끝나면 PowerShell을 새로 엽니다.", "winget install Python.Python.3.13 Git.Git"),
+            ("+저장소를 받습니다.", CLONE),
+            ("+부품을 깔고 바로가기를 만듭니다.", "cd {folder}; python -m pip install --target libs -r requirements.txt; python shortcut.py"),
             ("훅 넣기 (선택, 상태가 더 정확해짐)", "cd {folder}; python hooks.py install {name}"),
-            ("훅 빼기", "cd {folder}; python hooks.py remove {name}"),
+            ("+훅 빼기", "cd {folder}; python hooks.py remove {name}"),
             ("지우기 (훅을 먼저 빼세요)", "Remove-Item -Recurse -Force {folder}"),
         ],
         "linux": [
             ("새 버전을 받고 창을 다시 켭니다.", "cd {folder} && git pull"),
-            ("새 PC에 깔기 1", LINUX_NEEDS),
-            ("새 PC에 깔기 2", CLONE),
-            ("새 PC에 깔기 3",
+            ("새 PC에 깝니다: 필요한 것.", LINUX_NEEDS),
+            ("+저장소를 받습니다.", CLONE),
+            ("+부품을 깔고 바로가기를 만듭니다.",
              "cd {folder} && python3 -m pip install --target libs -r requirements.txt && python3 shortcut.py"),
             ("훅 넣기 (선택, 상태가 더 정확해짐)", "cd {folder} && python3 hooks.py install {name}"),
-            ("훅 빼기", "cd {folder} && python3 hooks.py remove {name}"),
+            ("+훅 빼기", "cd {folder} && python3 hooks.py remove {name}"),
             ("지우기 (훅을 먼저 빼세요)", "rm -rf ~/.local/share/applications/dot-crew.desktop {folder}"),
         ],
     }),
@@ -148,6 +150,21 @@ def first_node():
     except (config.ConfigError, IndexError):
         return {}
     return {"address": node["ssh"], "name": node["name"], "work": node.get("folder", "")}
+
+
+def numbers(steps):
+    """단계마다 왼쪽에 적을 번호. 명령이 없는 줄은 "•", 한 묶음은 "1-1", "1-2"."""
+    groups, marks = [], []
+    for say, command in steps:
+        if command is None:
+            marks.append(None)
+            continue
+        if say.startswith("+") and groups:
+            groups[-1] += 1
+        else:
+            groups.append(1)
+        marks.append((len(groups), groups[-1]))
+    return ["•" if m is None else f"{m[0]}-{m[1]}" if groups[m[0] - 1] > 1 else str(m[0]) for m in marks]
 
 
 def this_system():
@@ -320,17 +337,14 @@ class HelpWindow:
                 old.destroy()
             if index not in self.opened:
                 continue
-            number = 0
-            for say, command in steps:
-                number += command is not None
-                mark = "•" if command is None else str(number)
+            for mark, (say, command) in zip(numbers(steps), steps):
                 row = tk.Frame(body, bg=CARD)
                 row.pack(fill="x", pady=(px(6), 0))
-                tk.Label(row, text=mark, bg=CARD, fg=FAINT, font=(FONT, 9, "bold"), width=2,
+                tk.Label(row, text=mark, bg=CARD, fg=FAINT, font=(FONT, 9, "bold"), width=3,
                          anchor="n").pack(side="left", anchor="n")
-                words = tk.Label(row, text=say, bg=CARD, fg=INK, font=(FONT, 9), anchor="w", justify="left")
+                words = tk.Label(row, text=say.removeprefix("+"), bg=CARD, fg=INK, font=(FONT, 9), anchor="w", justify="left")
                 words.pack(side="left", fill="x", expand=True)
-                self.wrapped.append((words, 85))
+                self.wrapped.append((words, 92))
                 if command is None:
                     continue
                 box = tk.Frame(body, bg=CODE, padx=px(8), pady=px(6))
