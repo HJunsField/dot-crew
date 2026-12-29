@@ -259,7 +259,9 @@ class CatWindow:
 
     def open_real(self):
         s = self.session()
-        if s is not None and s.block == "codex" and s.state != "lost":
+        if s is not None and s.block == "app":
+            self.note.config(text="Claude 앱의 세션이에요. 앱 창에서 직접 여세요.")
+        elif s is not None and s.block == "codex" and s.state != "lost":
             try:
                 realwindow.open_codex(self.node.address if self.node else None, s.talk)
                 self.note.config(text="새 터미널에서 같은 대화를 열고 있어요.")

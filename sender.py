@@ -88,6 +88,7 @@ WHY_NOT = {
     "busy": ("일하는 중이에요", "끝나면 넣을 수 있어요."),
     "unknown": ("상태를 몰라요", "상태가 다시 보이면 넣을 수 있어요."),
     "lost": ("연결이 끊겼어요", "다시 이어지면 넣을 수 있어요."),
+    "app": ("앱 세션은 보기만 돼요", "Claude 앱 창에서 직접 쓰세요."),
     "ended": ("끝난 세션이에요", "새 세션을 켜세요."),
     "no-tmux": ("tmux 밖이에요", "그 창에서 /exit로 끄고 tmux 안에서 claude --continue로 다시 켜면 넣을 수 있어요."),
     "background": ("창 없는 세션이에요", "터미널에서 claude agents로 열어 답하세요."),
@@ -115,6 +116,8 @@ def why_not(s):
     """이 세션에 지금 글을 넣을 수 없는 까닭의 이름. 넣을 수 있으면 ""."""
     if s is not None and s.state in ("lost", "unknown"):
         return s.state
+    if s is not None and s.block == "app":
+        return "app"
     if s is not None and s.block.startswith("codex"):
         return s.state if s.state in ("busy", "waiting") else ""
     if s is None or not s.pid:

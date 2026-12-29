@@ -103,6 +103,10 @@ irm https://claude.ai/install.ps1 | iex
 claude agents --json
 ```
 
+### Claude 데스크톱 앱만 쓴다면
+
+4단계를 건너뛰어도 됩니다. 앱의 Code 탭에서 일하면 `· 앱` 캐릭터가 나타납니다(보기만). [README](README.md#claude-앱-claude-명령-설치-없이)를 보세요.
+
 ### Codex도 쓴다면
 
 설치할 것이 더 없습니다. 이 PC나 노드에서 [Codex CLI](https://github.com/openai/codex)를 켜고 말을 걸면 `· Codex` 캐릭터가 나타납니다.

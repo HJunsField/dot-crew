@@ -50,6 +50,11 @@ GUIDE = [
             ("앱 목록에 dot-crew를 만듭니다.", "cd {folder} && python3 shortcut.py"),
         ],
     }),
+    ("Claude 앱으로 쓰기", "설치 없이 보기", [
+        ("Claude 데스크톱 앱의 Code 탭에서 일하면 '· 앱' 캐릭터가 나타납니다. 따로 깔 것이 없습니다.", None),
+        ("보기와 답 읽기만 됩니다. 글은 앱에서 쓰세요. 허락 대기는 '일하는 중'으로 보입니다.", None),
+        ("claude.ai 채팅과 앱의 채팅은 나오지 않습니다.", None),
+    ]),
     ("Claude Code 연결", "보기 + 글 넣기", {
         "windows": [
             ("설치합니다. 끝나면 PowerShell을 새로 엽니다.", "irm https://claude.ai/install.ps1 | iex"),

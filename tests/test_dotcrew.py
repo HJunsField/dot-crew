@@ -12,6 +12,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
 import answers  # noqa: E402
+import appsessions  # noqa: E402
 import catwindow  # noqa: E402
 import codex  # noqa: E402
 import config  # noqa: E402
@@ -436,6 +437,43 @@ class ConfigTest(unittest.TestCase):
                 with open(path, "w") as f:
                     f.write(text)
                 self.assertEqual(config.load_window(path), {})
+
+
+class AppSessionTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        patch = mock.patch.object(appsessions.os.path, "expanduser", lambda _: self.folder.name)
+        patch.start()
+        self.addCleanup(patch.stop)
+        appsessions._seen.clear()
+
+    def write(self, talk, where, *messages):
+        day = os.path.join(self.folder.name, ".claude", "projects", "-w-app")
+        os.makedirs(day, exist_ok=True)
+        with open(os.path.join(day, talk + ".jsonl"), "a", encoding="utf-8") as f:
+            for kind, message in messages:
+                f.write(json.dumps({"type": kind, "cwd": "/w/app", "entrypoint": where,
+                                    "timestamp": f"2026-01-02T03:04:0{len(message)}.000Z", "message": message}) + "\n")
+
+    def test_states_until_done(self):
+        tracker = Tracker("pc")
+        self.write("abc", "claude-desktop", ("user", {"content": "해 줘"}))
+        tracker.update(appsessions.look("pc", set(), True))
+        self.assertEqual(tracker.cats["app:abc"].state, "busy")
+        self.write("abc", "claude-desktop", ("assistant", {"content": [{"type": "text", "text": "끝"}],
+                                                           "stop_reason": "end_turn", "id": "m"}))
+        news = tracker.update(appsessions.look("pc", set(), True))
+        self.assertEqual([s.state for s in news], ["done"])
+        self.assertEqual(sender.why_not(tracker.cats["app:abc"]), "app")
+
+    def test_what_is_left_out(self):
+        for talk, where in ("t", "cli"), ("s", "sdk-cli"), ("a", "claude-desktop"):
+            self.write(talk, where, ("user", {"content": "x"}))
+        talks = lambda *args: sorted(s.talk for s in appsessions.look("pc", *args))
+        self.assertEqual(talks(set(), True), ["a"])
+        self.assertEqual(talks(set(), False), ["a", "t"])
+        self.assertEqual(talks({"a"}, True), [])
 
 
 class CodexSendTest(unittest.TestCase):

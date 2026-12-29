@@ -58,6 +58,16 @@ python shortcut.py
 
 창 위의 **[?]** 를 누르면 사용법과 설치·연결 명령이 나옵니다. Codex에서 되는 것과 안 되는 것도 적혀 있습니다. 노드 주소, 노드 이름, 폴더를 적으면 명령이 그에 맞게 바뀌고, [복사]를 눌러 붙여 넣으면 됩니다.
 
+## Claude 앱 (claude 명령 설치 없이)
+
+Claude 데스크톱 앱의 **Code 탭**에서 일한 세션은 `claude` 명령을 따로 깔지 않아도 `· 앱` 캐릭터로 나옵니다.
+대화 기록 파일(`~/.claude/projects/`)의 끝을 읽습니다.
+
+- 되는 것: 일하는 중, 다 했어요, 질문 대기, 마지막 답 읽기와 복사.
+- 안 되는 것: 글 넣기, 진짜 창 열기, 허락 대기 표시("일하는 중"으로 보입니다).
+- 채팅(claude.ai, 앱의 채팅 탭)은 이 PC에 기록이 없어 나오지 않습니다.
+- 실제 데스크톱 앱으로는 아직 확인하지 못했습니다.
+
 ## Codex
 
 이 PC와 노드에서 도는 Codex CLI 세션도 캐릭터로 나옵니다. 이름 뒤에 `· Codex`가 붙습니다. 따로 설정할 것은 없습니다.
@@ -166,6 +176,7 @@ python hooks.py remove "docker"
 | `sessions.py` | 이 PC의 상태 읽기, "다 했어요"와 알림을 정하는 규칙 |
 | `remote.py` | 노드와 SSH로 이야기하기 |
 | `helpwindow.py` | [?] 도움말 창 |
+| `appsessions.py` | Claude 앱 세션 읽기 |
 | `codex.py` | Codex 읽기와 글 넣기 (이 PC와 노드) |
 | `answers.py` | 대화 기록에서 마지막 답 찾기 |
 | `sender.py`, `win_send.py` | 글 넣기 (tmux, 이 PC의 콘솔) |

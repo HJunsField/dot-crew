@@ -129,14 +129,20 @@ class Here:
         self.machine, self.last, self.found, self.times = machine, None, None, 0
 
     def ask(self):
-        import codex  # codex가 이 파일을 읽어서, 여기서 부른다
+        import appsessions  # 둘 다 이 파일을 읽어서, 여기서 부른다
+        import codex
         others = codex.look(self.machine)
+        cli = bool(find_claude())
         try:
-            return self.claude() + others
+            found = self.claude()
         except ProbeError:
-            if others and not find_claude():  # Codex만 쓰는 PC
-                return others
-            raise
+            if cli:
+                raise
+            app = appsessions.look(self.machine, set(), cli)  # claude 명령 없이 Claude 앱이나 Codex만 쓰는 PC
+            if not (app or others or os.path.isdir(os.path.join(HOME, ".claude", "projects"))):
+                raise
+            return app + others
+        return found + appsessions.look(self.machine, {s.talk for s in found}, cli) + others
 
     def claude(self):
         now = self.hint()
@@ -225,7 +231,7 @@ class Tracker:
         before, self.cats = self.cats, {}
         for s in sessions:
             old = before.get(s.key)
-            if s.pid == 0 and not s.block.startswith("codex") and s.state in ("idle", "stopped") and (old is None or old.state == "idle"):
+            if s.pid == 0 and not s.block.startswith(("codex", "app")) and s.state in ("idle", "stopped") and (old is None or old.state == "idle"):
                 continue  # 예전에 끝난 백그라운드 세션은 보여 주지 않는다
             s = self._with_hook(s, old) if s.turn or s.key in self.turns else self._without_hook(s, old)
             if s.state == "idle" and s.key in self.done:
@@ -318,6 +324,8 @@ def folder_names(sessions):
             name += f" #{twins.index(s.key) + 1}"
         if s.block.startswith("codex"):
             name += " · Codex"
+        elif s.block == "app":
+            name += " · 앱"
         names[s.machine, s.key] = name
     return names
 
