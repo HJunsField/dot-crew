@@ -1,4 +1,4 @@
-"""[?]를 누르면 열리는 창: 사용법, 연결, 관리하는 법. 제목을 누르면 펴지고 접힌다. 처음에는 모두 접혀 있다.
+"""[도움말]을 누르면 열리는 창: 사용법, 연결, 관리하는 법. 제목을 누르면 펴지고 접힌다. 처음에는 모두 접혀 있다.
 
 위에서 "이 PC"가 Windows인지 Linux인지 고르고, 칸에 주소와 폴더를 적으면 명령에 채워진다.
 """
@@ -7,13 +7,9 @@ import shlex
 import tkinter as tk
 
 import config
+from style import ACCENT, CARD, CODE, CODE_FONT, FAINT, FONT, GREEN, INK, LINE, PAPER, button
 
 HERE = config.HERE
-# 색은 캐릭터 창(dotcrew.pyw)과 같은 것을 쓴다
-PAPER, INK, FAINT = "#f6f1e7", "#3b3038", "#8a7f86"
-CARD, LINE, CODE = "#fffdf8", "#e3dac8", "#efe8d9"
-ACCENT, GREEN = "#ffd166", "#b7e4c7"  # "답 기다려요"와 "다 했어요" 말풍선의 색
-FONT, CODE_FONT = "Malgun Gothic", "Consolas"
 SYSTEMS = {"windows": "Windows", "linux": "Linux"}
 # (이름, 입력칸의 말, 안 적었을 때 쓰는 값)
 FIELDS = [("address", "노드 주소", "사용자이름@192.168.0.10"), ("name", "노드 이름", "docker"),
@@ -33,28 +29,9 @@ GUIDE = [
         ("캐릭터를 누르면 마지막 답을 읽고 복사합니다. 답을 기다리는 캐릭터가 맨 앞입니다.", None),
         ("글을 쓰고 Ctrl+Enter로 보냅니다. 캐릭터 아래가 ✎ 글 넣기일 때만 됩니다.", None),
         ("[터미널에서 열기]: 그 세션이 돌고 있는 터미널을 화면에 띄웁니다. 허락(y/n)을 눌러야 할 때 씁니다.", None),
+        ("Esc를 누르면 창이 닫힙니다. 창을 닫아도 쓰던 글은 남습니다.", None),
         ("다른 컴퓨터는 [+ 노드]로 한 번만 더하면, 다음부터 자동으로 연결됩니다.", None),
         ("창 크기는 가장자리를 끌어 바꿉니다. 캐릭터 크기는 Ctrl+휠 또는 Ctrl +/−.", None),
-    ]),
-    ("처음 설치", "이 PC", {
-        "windows": [
-            ("Python과 Git을 깝니다. 끝나면 PowerShell을 새로 엽니다.", "winget install Python.Python.3.13 Git.Git"),
-            ("내려받습니다.", CLONE),
-            ("SSH 라이브러리를 깝니다.", "cd {folder}; python -m pip install --target libs -r requirements.txt"),
-            ("바탕 화면에 바로가기를 만듭니다.", "cd {folder}; python shortcut.py"),
-        ],
-        "linux": [
-            ("필요한 것을 깝니다. (Ubuntu / Debian)", LINUX_NEEDS),
-            ("내려받습니다.", CLONE),
-            ("SSH 라이브러리를 깝니다.",
-             "cd {folder} && python3 -m pip install --target libs -r requirements.txt"),
-            ("앱 목록에 dot-crew를 만듭니다.", "cd {folder} && python3 shortcut.py"),
-        ],
-    }),
-    ("Claude 앱으로 쓰기", "설치 없이 보기", [
-        ("Claude 데스크톱 앱의 Code 탭에서 일하면 '· 앱' 캐릭터가 나타납니다. 따로 깔 것이 없습니다.", None),
-        ("보기와 답 읽기만 됩니다. 글은 앱에서 쓰세요. 허락 대기는 '일하는 중'으로 보입니다.", None),
-        ("claude.ai 채팅과 앱의 채팅은 나오지 않습니다.", None),
     ]),
     ("Claude Code 연결", "보기 + 글 넣기", {
         "windows": [
@@ -66,6 +43,11 @@ GUIDE = [
             ("tmux 안에서 켜야 창에서 글을 넣을 수 있습니다. (sudo apt install -y tmux)", "tmux new -s work claude"),
         ],
     }),
+    ("Claude 앱으로 쓰기", "설치 없이 보기", [
+        ("Claude 데스크톱 앱의 Code 탭에서 일하면 '· 앱' 캐릭터가 나타납니다. 따로 깔 것이 없습니다.", None),
+        ("보기와 답 읽기만 됩니다. 글은 앱에서 쓰세요. 허락 대기는 '일하는 중'으로 보입니다.", None),
+        ("claude.ai 채팅과 앱의 채팅은 나오지 않습니다.", None),
+    ]),
     ("Codex 연결", "이 PC · 노드", [
         ("상태, 허락 대기, 답 읽기와 복사, 글 넣기, 터미널에서 열기가 됩니다.", None),
         ("허락 대기와 터미널에서 열기는 codex를 --no-daemon으로 켜면 안 됩니다.", None),
@@ -73,6 +55,13 @@ GUIDE = [
         ("창을 끈 Codex 세션에도 글이 맡겨지고, 뒤에서 실행되거나 다음에 이을 때 실행될 수 있습니다.", None),
         ("설치합니다. Node.js가 있어야 합니다.", "npm install -g @openai/codex"),
         ("켜고 로그인한 뒤 말을 겁니다. 노드에서도 같습니다.", "codex"),
+    ]),
+    ("노드 연결", "주소만 넣기", [
+        ("창의 [+ 노드]에 사용자이름@주소를 넣고 [연결]을 누릅니다.", "{address}"),
+        ("처음이면 터미널 창이 뜹니다. 지문이 노드에서 적은 것과 같으면 yes, 그다음 비밀번호를 칩니다.", None),
+        ("끝. SSH 열쇠는 알아서 만들어 넣고, 다음부터는 켤 때 자동으로 연결됩니다.", None),
+        ("[+ 노드] 목록의 [설정]에서 이름, 주소, 작업 폴더를 바꾸거나 지웁니다.", None),
+        ("[Claude 열기]는 그 작업 폴더에서 Claude를 켭니다. (노드에 tmux 필요)", None),
     ]),
     ("노드 준비: 노드가 Linux", "노드에서", [
         ("Ubuntu / Debian: 필요한 것을 깝니다.", NODE_NEEDS),
@@ -99,18 +88,26 @@ GUIDE = [
         ("⑦ WSL 안: 지문을 적어 둡니다.", FINGERPRINT),
         ("주소는 그 Windows의 IP입니다. WSL이 꺼지면 끊기니 WSL 창을 하나 켜 두세요.", "ipconfig"),
     ]),
-    ("노드 연결", "주소만 넣기", [
-        ("창의 [+ 노드]에 사용자이름@주소를 넣고 [연결]을 누릅니다.", "{address}"),
-        ("처음이면 터미널 창이 뜹니다. 지문이 노드에서 적은 것과 같으면 yes, 그다음 비밀번호를 칩니다.", None),
-        ("끝. SSH 열쇠는 알아서 만들어 넣고, 다음부터는 켤 때 자동으로 연결됩니다.", None),
-        ("[+ 노드] 목록의 [설정]에서 이름, 주소, 작업 폴더를 바꾸거나 지웁니다.", None),
-        ("[Claude 열기]는 그 작업 폴더에서 Claude를 켭니다. (노드에 tmux 필요)", None),
-    ]),
     ("노드에서 일하기", "tmux", [
+        ("[+ 노드] → [설정] → [Claude 열기]를 누르면 아래를 직접 칠 필요가 없습니다.", None),
         ("노드가 Windows면 먼저 WSL에 들어갑니다.", "wsl"),
         ("작업 폴더에서 tmux로 켭니다. 그래야 창에서 글을 넣을 수 있습니다.", "tmux new -s work -c {work} claude"),
         ("Ctrl+B 다음 D로 나온 뒤, 다시 붙습니다.", "tmux attach -t work"),
     ]),
+    ("문제 해결", "안 될 때", {
+        system: [
+            ("캐릭터가 안 나와요: 그 세션에서 말을 한 번 걸어야 나옵니다. Claude Code가 깔렸는지도 봅니다.",
+             "claude --version"),
+            ("'tmux 밖이에요': 노드와 Linux에서는 tmux 안에서 켠 세션에만 글을 넣을 수 있습니다.",
+             "tmux new -s work claude"),
+            ("'연결 끊김': 노드가 켜져 있는지, SSH가 되는지 봅니다.", "ssh {address} exit"),
+            ("노드를 다시 만들어 지문이 바뀐 것이 맞을 때", "ssh-keygen -R {host}"),
+            ("창이 이상해요: 오류 글을 보면서 켭니다.", f"cd {{folder}}{joint} {python} dotcrew.pyw"),
+            ("SSH 라이브러리를 다시 깝니다.",
+             f"cd {{folder}}{joint} {python} -m pip install --upgrade --target libs -r requirements.txt"),
+        ]
+        for system, joint, python in (("windows", ";", "python"), ("linux", " &&", "python3"))
+    }),
     ("관리하기", "업데이트 · 훅 · 삭제", {
         "windows": [
             ("새 버전을 받습니다. 받은 뒤 창을 다시 켭니다.", "cd {folder}; git pull"),
@@ -126,20 +123,31 @@ GUIDE = [
              "rm -rf ~/.local/share/applications/dot-crew.desktop {folder}"),
         ],
     }),
-    ("문제 해결", "", {
+    ("처음 설치", "새 PC에 깔 때", {
         "windows": [
-            ("오류 글을 보면서 켭니다.", "cd {folder}; python dotcrew.pyw"),
-            ("SSH 라이브러리를 다시 깝니다.", "cd {folder}; python -m pip install --upgrade --target libs -r requirements.txt"),
-            ("노드를 다시 만들어 지문이 바뀐 것이 맞을 때", "ssh-keygen -R {host}"),
+            ("Python과 Git을 깝니다. 끝나면 PowerShell을 새로 엽니다.", "winget install Python.Python.3.13 Git.Git"),
+            ("내려받습니다.", CLONE),
+            ("SSH 라이브러리를 깝니다.", "cd {folder}; python -m pip install --target libs -r requirements.txt"),
+            ("바탕 화면에 바로가기를 만듭니다.", "cd {folder}; python shortcut.py"),
         ],
         "linux": [
-            ("오류 글을 보면서 켭니다.", "cd {folder} && python3 dotcrew.pyw"),
-            ("SSH 라이브러리를 다시 깝니다.",
-             "cd {folder} && python3 -m pip install --upgrade --target libs -r requirements.txt"),
-            ("노드를 다시 만들어 지문이 바뀐 것이 맞을 때", "ssh-keygen -R {host}"),
+            ("필요한 것을 깝니다. (Ubuntu / Debian)", LINUX_NEEDS),
+            ("내려받습니다.", CLONE),
+            ("SSH 라이브러리를 깝니다.",
+             "cd {folder} && python3 -m pip install --target libs -r requirements.txt"),
+            ("앱 목록에 dot-crew를 만듭니다.", "cd {folder} && python3 shortcut.py"),
         ],
     }),
 ]
+
+
+def first_node():
+    """더해 둔 첫 노드의 주소, 이름, 작업 폴더. 도움말의 칸에 미리 적어 손으로 치지 않게 한다."""
+    try:
+        node = config.load().get("vms", [])[0]
+    except (config.ConfigError, IndexError):
+        return {}
+    return {"address": node["ssh"], "name": node["name"], "work": node.get("folder", "")}
 
 
 def this_system():
@@ -184,11 +192,6 @@ def commands(system=None, **typed):
                           (steps[system] if isinstance(steps, dict) else steps)]) for title, tag, steps in GUIDE]
 
 
-def flat(parent, text, command, bg, fg, size=9, **more):
-    return tk.Button(parent, text=text, command=command, bg=bg, fg=fg, font=(FONT, size), relief="flat", bd=0,
-                     highlightthickness=0, activebackground=ACCENT, activeforeground=INK, cursor="hand2", **more)
-
-
 class HelpWindow:
     def __init__(self, parent, px):
         self.px, self.system, self.opened = px, this_system(), set()
@@ -207,13 +210,15 @@ class HelpWindow:
         self.root.attributes("-topmost", True)  # 캐릭터 창이 "항상 위"라서, 그 밑에 깔리지 않게
         self.typed = {key: tk.StringVar(master=self.root, value=HERE if key == "folder" else "")
                       for key, _, _ in FIELDS}
+        for key, value in first_node().items():
+            self.typed[key].set(value)
 
         head = tk.Frame(self.root, bg=PAPER, padx=px(8), pady=px(6))
         head.pack(fill="x")
         tk.Label(head, text="도움말", bg=PAPER, fg=INK, font=(FONT, 11, "bold")).pack(side="left")
         self.tabs = {}
         for system, label in reversed(SYSTEMS.items()):
-            self.tabs[system] = flat(head, label, lambda s=system: self.choose(s), CODE, FAINT, padx=px(8))
+            self.tabs[system] = button(head, label, lambda s=system: self.choose(s), padx=px(8))
             self.tabs[system].pack(side="right", padx=1)
         tk.Label(head, text="이 PC", bg=PAPER, fg=FAINT, font=(FONT, 8)).pack(side="right", padx=px(6))
 
@@ -233,7 +238,7 @@ class HelpWindow:
             self.root.bind(wheel, self.wheel)
 
         self.heads, self.bodies, self.wrapped = [], [], []
-        self.inputs = self.card("내 값 넣기", "명령에 채워집니다", 0)
+        self.inputs = self.card("명령에 넣을 값", "주소 · 폴더", 0)
         for row, (key, label, _) in enumerate(FIELDS):
             tk.Label(self.inputs, text=label, bg=CARD, fg=INK, font=(FONT, 9), anchor="w").grid(
                 row=row, column=0, sticky="w", pady=2)
@@ -242,6 +247,7 @@ class HelpWindow:
         self.inputs.columnconfigure(1, weight=1)
         for index, (title, tag, _) in enumerate(commands(self.system), 1):
             self.card(title, tag, index)
+        self.inputs.master.pack_configure(after=self.bodies[1].master)  # "사용법" 다음에
         for variable in self.typed.values():
             variable.trace_add("write", lambda *_: self.fill())
         self.buttons = []  # 펴진 곳의 [복사]들
@@ -329,14 +335,14 @@ class HelpWindow:
                     continue
                 box = tk.Frame(body, bg=CODE, padx=px(8), pady=px(6))
                 box.pack(fill="x", padx=(px(20), 0), pady=(px(3), 0))
-                button = flat(box, "복사", None, ACCENT, INK, 8, padx=px(6))
-                button.config(command=lambda c=command, b=button: self.copy(c, b))
-                button.pack(side="right", anchor="n")
+                copy = button(box, "복사", None, primary=True, size=8, padx=px(6))
+                copy.config(command=lambda c=command, b=copy: self.copy(c, b))
+                copy.pack(side="right", anchor="n")
                 code = tk.Label(box, text=command, bg=CODE, fg=INK, font=(CODE_FONT, 9), anchor="w",
                                 justify="left")
                 code.pack(side="left", fill="x", expand=True)
                 self.wrapped.append((code, 145))
-                self.buttons.append(button)
+                self.buttons.append(copy)
         self.wrap(self.canvas.winfo_width())
 
     def wrap(self, width):

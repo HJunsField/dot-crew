@@ -11,6 +11,7 @@ import answers
 import realwindow
 import sender
 import sessions
+import style
 
 PAPER, INK, FAINT, ALERT = "#f6f1e7", "#3b3038", "#8a7f86", "#ffd166"
 FONT, CODE_FONT = "Malgun Gothic", "Consolas"
@@ -40,7 +41,7 @@ class CatWindow:
 
         bottom = self.row(side="bottom")
         self.send_button = self.button(bottom, "보내기 (Ctrl+Enter)", self.send)
-        self.button(bottom, "터미널에서 열기", self.open_real)
+        self.terminal_button = self.button(bottom, "터미널에서 열기", self.open_real)
         self.note = self.label(side="bottom")
         self.text = tk.Text(self.root, height=6, width=10, font=(FONT, 10), wrap="word", undo=True)
         self.text.pack(side="bottom", fill="x", pady=4)
@@ -53,6 +54,7 @@ class CatWindow:
         self.view = AnswerView(frame, self.copy, app.unit)
         self.root.bind("<Configure>", self.rewrap)
         self.place()
+        self.root.bind("<Escape>", lambda _: self.close())
         self.load()
         self.refresh()
 
@@ -71,7 +73,7 @@ class CatWindow:
 
     @staticmethod
     def button(row, text, command, side="left"):
-        made = tk.Button(row, text=text, command=command, font=(FONT, 9))
+        made = style.button(row, text, command)
         made.pack(side=side, padx=2)
         return made
 
@@ -108,6 +110,8 @@ class CatWindow:
         state = " · ".join(filter(None, [sessions.LABEL[s.state], s.detail])) if s else "끝난 세션이에요"
         self.title.config(text=f"{self.id[0]} — {state}" + (f"\n{s.cwd}" if s else ""))
         why, busy = sender.why_not(s), self.app.is_sending(self.id)
+        waiting = s is not None and s.state == "waiting"  # 그때 눌러야 할 단추를 눈에 띄게
+        self.terminal_button.config(bg=style.ACCENT if waiting else style.CODE)
         self.send_button.config(state="disabled" if why or busy else "normal")
         if why and not busy and self.note["text"] in ("", *map(self.explain, sender.WHY_NOT)):
             self.note.config(text=self.explain(why))
@@ -393,7 +397,7 @@ class AnswerView:
         indent = len(lines[0]) - len(lines[0].lstrip())
         closed = len(lines) > 1 and re.fullmatch(r"\s*(`{3,}|~{3,})\s*", lines[-1])
         inside = "\n".join(re.sub(rf"^\s{{0,{indent}}}", "", x) for x in (lines[1:-1] if closed else lines[1:]))
-        button = tk.Button(self.text, text="복사", font=(FONT, 8), cursor="arrow", command=lambda: self.copy(inside))
+        button = style.button(self.text, "복사", lambda: self.copy(inside), size=8)
         self.buttons.append(button)
         self.text.window_create("end", window=button)
         for line in lines:

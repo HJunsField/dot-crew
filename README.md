@@ -37,7 +37,7 @@ python tools/build_sprites.py
 
 ## 설치
 
-**처음이라면 [설치 가이드(INSTALL.md)](INSTALL.md)를 따라 하거나, 앱의 [?]를 보세요.** Python 설치부터 노드 연결, 업데이트, 지우기, 문제 해결까지 있습니다.
+**처음이라면 [설치 가이드(INSTALL.md)](INSTALL.md)를 따라 하거나, 앱의 [도움말]를 보세요.** Python 설치부터 노드 연결, 업데이트, 지우기, 문제 해결까지 있습니다.
 
 필요한 것이 이미 있다면 (Windows 10/11, Python 3.10 이상, Claude Code):
 
@@ -56,7 +56,7 @@ python shortcut.py
 
 항목은 접혀 있고, 제목을 누르면 펴집니다. 위에서 "이 PC"가 Windows인지 Linux인지 고릅니다.
 
-창 위의 **[?]** 를 누르면 사용법과 설치·연결 명령이 나옵니다. Codex에서 되는 것과 안 되는 것도 적혀 있습니다. 노드 주소, 노드 이름, 폴더를 적으면 명령이 그에 맞게 바뀌고, [복사]를 눌러 붙여 넣으면 됩니다.
+창 위의 **[도움말]** 를 누르면 사용법과 설치·연결 명령이 나옵니다. Codex에서 되는 것과 안 되는 것도 적혀 있습니다. 노드 주소, 노드 이름, 폴더를 적으면 명령이 그에 맞게 바뀌고, [복사]를 눌러 붙여 넣으면 됩니다.
 
 ## Claude 앱 (claude 명령 설치 없이)
 
@@ -184,7 +184,7 @@ python hooks.py remove "docker"
 | `catwindow.py` | 캐릭터를 누르면 열리는 창 |
 | `sessions.py` | 이 PC의 상태 읽기, "다 했어요"와 알림을 정하는 규칙 |
 | `remote.py` | 노드와 SSH로 이야기하기 |
-| `helpwindow.py` | [?] 도움말 창 |
+| `helpwindow.py` | 도움말 창 |
 | `setup_node.py` | 새 노드에 SSH 열쇠 넣기 |
 | `appsessions.py` | Claude 앱 세션 읽기 |
 | `codex.py` | Codex 읽기와 글 넣기 (이 PC와 노드) |

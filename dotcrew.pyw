@@ -16,6 +16,7 @@ import realwindow
 import sender
 import sessions
 import sprites
+import style
 from catwindow import CatWindow
 from helpwindow import HelpWindow
 from toast import Toaster
@@ -37,7 +38,7 @@ def empty_words():
     found = " · ".join(f"{name} {'✓' if ok else '✗'}" for name, ok in
                        (("Claude Code", sessions.find_claude()), ("Codex", codex.command())))
     return ("내 PC는 자동으로 연결돼 있어요.\n" + found + " · Claude 앱은 설치 없이\n\n"
-            "켜고 말을 걸면 캐릭터가 나타나요. 방법은 [?]")
+            "켜고 말을 걸면 캐릭터가 나타나요. 방법은 [도움말]")
 
 
 class Watcher(threading.Thread):
@@ -125,9 +126,9 @@ class App:
         self.summary = tk.Label(bar, bg=PAPER, fg=FAINT, font=(FONT, 9), anchor="w", text="캐릭터를 부르는 중…")
         tk.Checkbutton(bar, text="항상 위", variable=self.top, command=self.apply_top, bg=PAPER, fg=INK,
                        activebackground=PAPER, font=(FONT, 9)).pack(side="right")
-        tk.Button(bar, text="+ 노드", font=(FONT, 8), command=lambda: NodeForm(self)).pack(side="right")
+        style.button(bar, "+ 노드", lambda: NodeForm(self), size=8).pack(side="right")
         self.help = None
-        tk.Button(bar, text="?", font=(FONT, 8, "bold"), width=2, command=self.show_help).pack(side="right", padx=2)
+        style.button(bar, "도움말", self.show_help, size=8).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
         self.shelf = tk.Frame(self.root, bg=PAPER)  # 캐릭터가 앉는 자리
         self.shelf.pack(fill="both", expand=True)
@@ -520,18 +521,19 @@ class NodeForm:
         self.field = tk.Entry(self.root, font=(FONT, 10), width=30)
         self.field.pack(fill="x", pady=(0, 6))
         self.field.bind("<Return>", lambda _: self.start())
-        self.button = tk.Button(self.root, text="연결", font=(FONT, 9), command=self.start)
+        self.button = style.button(self.root, "연결", self.start, primary=True)
         self.button.pack(anchor="w")
         self.note = tk.Label(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
                              wraplength=app.px(290))
         self.note.pack(fill="x")
         self.field.focus_set()
+        self.root.bind("<Escape>", lambda _: self.root.destroy())
         guide = tk.Frame(self.root, bg=PAPER)
         guide.pack(fill="x", pady=(8, 0))
         tk.Label(guide, text="노드에서 SSH 여는 법:", bg=PAPER, fg=INK, font=(FONT, 9)).pack(side="left")
         for text, title in ("리눅스", "노드 준비: 노드가 Linux"), ("Windows", "노드 준비: 노드가 Windows"):
-            tk.Button(guide, text=text, font=(FONT, 8),
-                      command=lambda title=title: self.app.show_help(title)).pack(side="left", padx=(4, 0))
+            style.button(guide, text, lambda title=title: self.app.show_help(title), size=8).pack(side="left",
+                                                                                                 padx=(4, 0))
         self.list = tk.Frame(self.root, bg=PAPER)
         self.list.pack(fill="x", pady=(8, 0))
         self.show_nodes()
@@ -547,8 +549,7 @@ class NodeForm:
         for node in nodes:
             row = tk.Frame(self.list, bg=PAPER)
             row.pack(fill="x", pady=1)
-            tk.Button(row, text="설정", font=(FONT, 8),
-                      command=lambda node=node: NodeSettings(self, node)).pack(side="right")
+            style.button(row, "설정", lambda node=node: NodeSettings(self, node), size=8).pack(side="right")
             tk.Label(row, text=f"{node['name']}  {node['ssh']}", bg=PAPER, fg=FAINT, font=(FONT, 8),
                      anchor="w").pack(side="left")
 
@@ -634,11 +635,14 @@ class NodeSettings:
         row = tk.Frame(self.root, bg=PAPER)
         row.pack(fill="x")
         for text, command in ("저장", self.save), ("Claude 열기", self.open_claude):
-            tk.Button(row, text=text, font=(FONT, 9), command=command).pack(side="left", padx=(0, 4))
-        tk.Button(row, text="삭제", font=(FONT, 9), command=self.delete).pack(side="right")
+            style.button(row, text, command, primary=text == "저장").pack(side="left", padx=(0, 4))
+        style.button(row, "삭제", self.delete).pack(side="right")
         self.note = tk.Label(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
                              wraplength=self.app.px(290))
         self.note.pack(fill="x")
+        for field in self.fields.values():
+            field.bind("<Return>", lambda _: self.save())
+        self.root.bind("<Escape>", lambda _: self.root.destroy())
 
     def typed(self):
         return {key: field.get().strip() for key, field in self.fields.items()}
