@@ -8,6 +8,7 @@ import subprocess
 import sys
 import unicodedata
 
+import codex
 import sessions
 
 # $1 = claude의 프로세스 번호, $2 = 글의 바이트 수. 마지막에 "OK"나 "NO 까닭"을 찍는다.
@@ -87,11 +88,15 @@ WHY_NOT = {
     "busy": ("일하는 중이에요", "끝나면 넣을 수 있어요."),
     "unknown": ("상태를 몰라요", "상태가 다시 보이면 넣을 수 있어요."),
     "lost": ("연결이 끊겼어요", "다시 이어지면 넣을 수 있어요."),
-    "codex": ("Codex는 보기만 돼요", "Codex 창에서 직접 쓰세요."),
     "ended": ("끝난 세션이에요", "새 세션을 켜세요."),
     "no-tmux": ("tmux 밖이에요", "그 창에서 /exit로 끄고 tmux 안에서 claude --continue로 다시 켜면 넣을 수 있어요."),
     "background": ("창 없는 세션이에요", "터미널에서 claude agents로 열어 답하세요."),
     # 보내다가 알게 되는 것
+    "no-codex": ("codex를 못 찾았어요", "codex가 PATH에 있는지 확인한 뒤 창을 다시 켜세요."),
+    "queue-failed": ("Codex가 안 받았어요", "codex를 최신으로 올리고, 터미널에서 codex queue --help가 되는지 보세요."),
+    "too-long": ("글이 너무 길어요", "나눠서 보내세요."),
+    "codex-queued": ("맡겼지만 시작을 못 봤어요",
+                     "다시 보내지 마세요. 그 Codex 창이 꺼져 있으면 codex resume으로 이을 때 들어갈 수 있어요."),
     "not-idle": ("받을 수 없는 때예요", "그 사이에 일을 시작했거나 답을 기다려요. 조금 뒤에 다시 보내세요."),
     "not-foreground": ("claude가 뒤에 있어요", "그 터미널에서 fg를 쳐 claude를 앞으로 가져온 뒤 다시 보내세요."),
     "editor": ("편집기가 열려 있어요", "그 창의 편집기를 닫고 다시 보내세요."),
@@ -108,10 +113,10 @@ WHY_NOT = {
 
 def why_not(s):
     """이 세션에 지금 글을 넣을 수 없는 까닭의 이름. 넣을 수 있으면 ""."""
-    if s is not None and s.block == "codex":
-        return "codex"
     if s is not None and s.state in ("lost", "unknown"):
         return s.state
+    if s is not None and s.block == "codex":  # 허락을 기다릴 때도 기록에는 "일하는 중"이라 그때도 막힌다
+        return "busy" if s.state == "busy" else ""
     if s is None or not s.pid:
         return "ended"
     return s.block or (s.state if s.state in WHY_NOT else "")
@@ -124,11 +129,13 @@ def clean(text):
     return "".join(c for c in text if c in "\n\t" or unicodedata.category(c) != "Cc").strip()
 
 
-def send(node, pid, text):
+def send(node, pid, text, talk=""):
     """글을 넣고 보내기를 누른다. 성공하면 "", 못 했으면 WHY_NOT의 이름.
 
     성공은 "눌렀다"는 뜻이다. 정말 일하기 시작했는지는 상태를 보고 안다. node가 None이면 이 PC의 세션이다.
     """
+    if talk.startswith(codex.MARK):  # 이 PC의 Codex. 화면에 글을 치지 않고 Codex의 대기열에 넣는다
+        return codex.queue(talk, clean(text))
     data = clean(text).encode("utf-8")
     try:
         if node:

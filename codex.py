@@ -1,6 +1,6 @@
 """이 PC의 Codex 세션을 읽는다. Codex가 남기는 기록 파일(~/.codex/sessions/**/rollout-*.jsonl)만 읽는다.
 
-프로세스를 새로 켜지도, 설정을 고치지도, 글을 넣지도 않는다.
+보는 데는 프로세스를 새로 켜지도, 설정을 고치지도 않는다. 글 넣기는 Codex의 `codex queue` 명령에 맡긴다.
 기록에는 턴의 시작, 끝, 중단이 남고 허락을 기다리는 것은 남지 않는다. 그래서 그때도 "일하는 중"이다.
 창을 닫은 것도 알 수 없어서, 기록이 KEEP초 동안 그대로면 목록에서 뺀다.
 이 파일의 모양은 약속된 것이 아니다. 모르는 모양이면 그 세션을 건너뛴다.
@@ -8,6 +8,8 @@
 import glob
 import json
 import os
+import shutil
+import subprocess
 import time
 from datetime import datetime
 
@@ -18,6 +20,7 @@ KEEP = 3600       # 초. 마지막으로 적힌 지 이보다 오래되면 보�
 QUIET = 600       # 초. 일하는 중인데 이만큼 조용하면 "모름"
 TAIL = 4_000_000  # 처음 볼 때 파일 끝에서 읽는 크기
 MARK = "codex:"
+LONGEST = 30_000   # 바이트. 한 번에 넣을 수 있는 글. Windows의 명령줄 한도 안
 # 기록의 이름 -> 훅의 상태 이름 (sessions.Tracker가 같은 규칙으로 "다 했어요"를 정한다)
 TURNS = {"task_started": "busy", "turn_started": "busy", "task_complete": "done", "turn_complete": "done",
          "turn_aborted": "idle"}
@@ -27,6 +30,47 @@ _seen = {}  # 경로 -> [머리말, 읽은 크기, 마지막 턴 (상태, 시각
 
 def home():
     return os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
+
+
+def command():
+    """codex를 켜는 명령 (목록). 못 찾으면 None.
+
+    Windows에 npm으로 깔면 codex.cmd인데, .cmd에 글을 넘기면 cmd.exe가 &나 |를 명령으로 읽는다.
+    그래서 그 안에서 부르는 node와 codex.js를 직접 켠다.
+    """
+    more = ""
+    if os.name != "nt":  # 앱 메뉴로 켜면 PATH에 없을 수 있는 자리
+        more = "".join(os.pathsep + os.path.expanduser(p) for p in ("~/.local/bin", "~/.npm-global/bin"))
+    found = shutil.which("codex", path=os.environ.get("PATH", os.defpath) + more)
+    if not found or not found.lower().endswith((".cmd", ".bat", ".ps1")):
+        return [found] if found else None
+    folder = os.path.dirname(found)
+    script = os.path.join(folder, "node_modules", "@openai", "codex", "bin", "codex.js")
+    node = shutil.which("node", path=folder + os.pathsep + os.environ.get("PATH", os.defpath))
+    if node and node.lower().endswith(".exe") and os.path.isfile(script):
+        return [node, script]
+    return None
+
+
+def queue(talk, text):
+    """그 대화에 글을 맡긴다. 성공하면 "", 못 했으면 sender.WHY_NOT의 이름.
+
+    글은 셸을 거치지 않고 인자 하나로 간다. 성공은 "맡겼다"는 뜻이다.
+    """
+    start = command()
+    if not start:
+        return "no-codex"
+    if len(text.encode("utf-8")) > LONGEST:
+        return "too-long"  # 명령줄에 담을 수 있는 길이가 있다
+    try:
+        done = subprocess.run([*start, "queue", "--thread", talk.removeprefix(MARK), f"--message={text}"],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=sessions.TIMEOUT,
+                              creationflags=sessions.NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        return "no-answer"
+    except OSError:
+        return "no-codex"
+    return "" if done.returncode == 0 else "queue-failed"
 
 
 def _files():

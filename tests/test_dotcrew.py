@@ -6,6 +6,7 @@ import tempfile
 import time
 import tkinter as tk
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
@@ -435,6 +436,38 @@ class ConfigTest(unittest.TestCase):
                 self.assertEqual(config.load_window(path), {})
 
 
+class CodexSendTest(unittest.TestCase):
+    def run_send(self, text, code=0, found=("codex",)):
+        with mock.patch.object(codex, "command", lambda: found and list(found)), \
+                mock.patch.object(codex.subprocess, "run", return_value=mock.Mock(returncode=code)) as run:
+            return sender.send(None, 0, text, "codex:abc"), run
+
+    def test_text_goes_as_one_argument_without_a_shell(self):
+        why, run = self.run_send('-x "q" & del *\n$HOME')
+        self.assertEqual(why, "")
+        self.assertEqual(run.call_args.args[0], ["codex", "queue", "--thread", "abc", '--message=-x "q" & del *\n$HOME'])
+        self.assertNotIn("shell", run.call_args.kwargs)
+
+    def test_failures(self):
+        self.assertEqual(self.run_send("a", code=1)[0], "queue-failed")
+        self.assertEqual(self.run_send("a", found=None)[0], "no-codex")
+        why, run = self.run_send("가" * 20000)
+        self.assertEqual((why, run.called), ("too-long", False))
+        for why in "queue-failed", "no-codex", "too-long", "codex-queued":
+            self.assertIn(why, sender.WHY_NOT)
+
+    def test_windows_npm_shim_is_not_run_through_cmd(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = os.path.join(folder, "node_modules", "@openai", "codex", "bin", "codex.js")
+            os.makedirs(os.path.dirname(script))
+            open(script, "w").close()
+            paths = {"codex": os.path.join(folder, "codex.CMD"), "node": os.path.join(folder, "node.exe")}
+            with mock.patch.object(codex.shutil, "which", lambda name, path=None: paths.get(name)):
+                self.assertEqual(codex.command(), [paths["node"], script])
+                os.remove(script)
+                self.assertIsNone(codex.command())
+
+
 class CodexTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -476,7 +509,7 @@ class CodexTest(unittest.TestCase):
         reading = answers.read("codex:abc")
         self.assertEqual([text for text, _ in reading.answers], ["끝"])
         self.assertTrue(reading.unanswered)
-        self.assertEqual(sender.why_not(self.tracker.cats["codex:abc"]), "codex")
+        self.assertEqual(sender.why_not(self.tracker.cats["codex:abc"]), "")
 
     def test_skips_subagents_old_files_and_unknown_shapes(self):
         self.write("session_meta", {"id": "abc", "cwd": "/w", "source": {"subagent": "review"}})

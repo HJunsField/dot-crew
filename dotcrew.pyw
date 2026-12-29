@@ -322,7 +322,7 @@ class App:
 
         def work():  # 일꾼 스레드. tkinter는 화면 스레드에서만 만져야 하므로 결과는 큐로 넘긴다
             try:
-                why = sender.send(node, s.pid, words)
+                why = sender.send(node, s.pid, words, s.talk)
             except Exception:  # 여기서 스레드가 죽으면 "넣는 중…"에 영영 멈춘다
                 why = "no-answer"
             self.calls.put(lambda: self.delivered(id, why, words, before))
@@ -351,7 +351,8 @@ class App:
                     self.windows[id].note.config(text="들어갔어요. 일하기 시작했어요.")
             elif now > until:
                 s = self.trackers[id[0]].cats.get(id[1])
-                self.give_up(id, "no-answer" if s is None or s.state in ("lost", "unknown") else "no-start", words)
+                why = "no-answer" if s is None or s.state in ("lost", "unknown") else "no-start"
+                self.give_up(id, "codex-queued" if s is not None and s.block == "codex" else why, words)
             else:
                 self.watchers[id[0]].wake.set()  # 확인하는 동안만 자주 읽는다
 
