@@ -8,6 +8,7 @@ from tkinter import messagebox, simpledialog
 import config
 import connect
 import realwindow
+import sprites
 import style
 import tasks
 from style import ACCENT, CARD, CODE, FAINT, FONT, INK, PAPER
@@ -17,13 +18,13 @@ LOOK = {"me": ("나", "me"), "answer": ("", "answer"), "tool": ("  · ", "tool")
 
 
 class WorkWindow:
-    def __init__(self, app, machine, number, session):
+    def __init__(self, app, machine, number, session, held):
         self.app, self.machine, self.number = app, machine, number
         self.job = config.load_jobs(machine).get(number, {})
         self.address = app.watchers[machine].address
         self.session, self.shown, self.round, self.confirmed = session, 0, 0, set()
-        self.drafts, self.modes = {}, {}
-        self.tab_widgets, self.dragged = {}, None
+        self.held = held  # 이 창의 탭에 있는 세션들. 세션 하나는 창 하나에만 있다
+        self.tab_widgets, self.dragged, self.drawn = {}, None, None
         self.root = tk.Toplevel(app.root, bg=PAPER, padx=8, pady=6)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.bind("<Escape>", lambda _: self.close())
@@ -32,14 +33,14 @@ class WorkWindow:
         style.button(top, "+ 아바타", self.add, size=8).pack(side="right")
         if number > 1:
             style.button(top, "삭제", self.remove, size=8).pack(side="right", padx=4)
-        style.button(top, "이름", self.rename, size=8).pack(side="right", padx=(0, 4) if number == 1 else 0)
+        style.button(top, "꾸미기", self.edit, size=8).pack(side="right", padx=(0, 4) if number == 1 else 0)
         for tool in tasks.MODES:
             style.button(top, f"+ {tool.capitalize()}", lambda tool=tool: self.add_tab(tool),
                          size=8).pack(side="left", padx=(0, 4))
         self.tabs = self.row()  # 이 작업의 세션들
         line2 = self.row()
         style.button(line2, "새 대화", self.clear, size=8).pack(side="left")
-        tk.Label(line2, text="탭: 두 번 누르면 이름 바꾸기 · 끌면 자리 바꾸기, 창 밖으로 끌면 따로 뜨기", bg=PAPER, fg=FAINT,
+        tk.Label(line2, text="탭: 두 번 눌러 이름 · 끌어서 자리 바꾸기 · 밖에 놓으면 따로, 다른 창에 놓으면 합치기", bg=PAPER, fg=FAINT,
                  font=(FONT, 7)).pack(side="right")
 
         line = self.row()
@@ -111,15 +112,23 @@ class WorkWindow:
         return None if name is None else name.strip()[:20]
 
     def add(self):
-        name = self.ask_name("새 아바타의 이름 (예: 웹, 테스트)", f"작업 {max(config.load_jobs(self.machine)) + 1}")
-        if name is not None:
-            self.save(lambda: self.app.add_job(self.machine, name))
+        number = max(config.load_jobs(self.machine)) + 1
+        roles = list(sprites.ROLES)
+        chosen = ask_avatar(self, "새 아바타", f"작업 {number}", roles[number % len(roles)])
+        if chosen:
+            self.save(lambda: self.app.add_job(self.machine, *chosen))
 
-    def rename(self):
-        name = self.ask_name("이 아바타의 이름", self.job.get("name", ""))
-        if name is not None and self.save(lambda: config.save_job(self.machine, self.number, {"name": name})):
-            self.job["name"] = name
-            self.title()
+    def edit(self):
+        """이 아바타의 이름과 모습."""
+        role = self.job.get("role") or sprites.role_for(self.machine, "")
+        chosen = ask_avatar(self, "아바타 꾸미기", self.job.get("name", ""), role)
+        if not chosen:
+            return
+        new = {"name": chosen[0], "role": chosen[1]}
+        if self.save(lambda: config.save_job(self.machine, self.number, new)):
+            for window in self.app.work_of(self.machine, self.number):
+                window.job.update(new)
+                window.title()
             self.app.layout = None
 
     def remove(self):
@@ -165,6 +174,20 @@ class WorkWindow:
     def label(self, session):
         return f"{self.app.tabs_of(self.machine, self.number)[session]} · {session[0].capitalize()}"
 
+    def own(self):
+        """이 창의 세션들, 탭 순서대로."""
+        return [s for s in self.app.sessions_of(self.machine, self.number) if s in self.held]
+
+    def release(self, session):
+        """그 세션의 탭을 이 창에서 뺀다. 남는 것이 없으면 창을 닫는다."""
+        self.held.discard(session)
+        if not self.held:
+            self.close()
+            return
+        if self.session == session:
+            self.show(self.own()[0])
+        self.draw_tabs()
+
     def draw_tabs(self):
         """세션 탭들. 허락을 기다리면 "!", 일하는 중이면 "…"를 붙인다.
 
@@ -172,12 +195,14 @@ class WorkWindow:
         """
         if self.dragged:
             return
-        sessions_ = self.app.sessions_of(self.machine, self.number)
-        key = tuple(sessions_)
-        if key != tuple(self.tab_widgets):
+        mine = self.own()
+        closable = len(self.app.sessions_of(self.machine, self.number)) > 1
+        key = tuple(mine), closable
+        if key != self.drawn:
+            self.drawn = key
             for old in self.tabs.winfo_children():
                 old.destroy()
-            self.tab_widgets = {s: self.make_tab(s, i, len(sessions_) > 1) for i, s in enumerate(sessions_)}
+            self.tab_widgets = {s: self.make_tab(s, i, closable) for i, s in enumerate(mine)}
         for session, (frame, name, cross) in self.tab_widgets.items():
             talk = self.app.talk_of(self.machine, self.number, session)
             mark = " !" if talk and talk.asks else " …" if talk and talk.running else ""
@@ -227,24 +252,32 @@ class WorkWindow:
             self.put(session, event.x_root, event.y_root)
 
     def put(self, session, x, y):
-        """끌던 탭을 (x, y)에 놓았다. 다른 탭 위면 자리를 바꾸고, 창 밖이면 따로 띄운다."""
-        for other, (frame, _, _) in self.tab_widgets.items():
-            left, top = frame.winfo_rootx(), frame.winfo_rooty()
-            if left <= x < left + frame.winfo_width() and top <= y < top + frame.winfo_height():
-                if other != session:
+        """끌던 탭을 (x, y)에 놓았다. 내 다른 탭 위면 자리 바꾸기, 같은 아바타의 다른 창이면 합치기,
+        창 밖이면 따로 띄우기."""
+        try:
+            widget = self.root.winfo_containing(x, y)
+        except KeyError:  # 메뉴처럼 tkinter가 모르는 조각
+            return
+        top = widget.winfo_toplevel() if widget else None
+        if top is self.root:
+            for other, (frame, _, _) in self.tab_widgets.items():
+                left, up = frame.winfo_rootx(), frame.winfo_rooty()
+                if other != session and left <= x < left + frame.winfo_width() and up <= y < up + frame.winfo_height():
                     self.app.swap_sessions(self.machine, self.number, session, other)
                     self.draw_tabs()
+                    return  # 탭을 새로 만들었으니 더 돌지 않는다
+            return
+        for window in self.app.work_of(self.machine, self.number):
+            if window.root is top:
+                self.app.merge(self, window, session)
                 return
-        left, top = self.root.winfo_rootx(), self.root.winfo_rooty()
-        if not (left <= x < left + self.root.winfo_width() and top <= y < top + self.root.winfo_height()):
-            others = [s for s in self.app.sessions_of(self.machine, self.number) if s != session]
-            if others and self.session == session:
-                self.show(others[0])
-            if others:
-                self.app.pop_out(self.machine, self.number, session)
+        if not any(window.root is top for window in self.app.work):  # 다른 아바타의 창에는 놓지 못한다
+            self.app.pop_out(self, session, x, y)
 
     def add_tab(self, tool):
-        self.show(self.app.add_session(self.machine, self.number, tool))
+        session = self.app.add_session(self.machine, self.number, tool)
+        self.held.add(session)
+        self.show(session)
 
     def rename_tab(self, session):
         self.dragged = None
@@ -264,22 +297,19 @@ class WorkWindow:
             self.draw_tabs()
 
     def pick(self, session):
-        """이 창에서 그 세션을 본다. 다른 창에 떠 있으면 그 창을 앞으로."""
-        for window in self.app.work_of(self.machine, self.number):
-            if window is not self and window.session == session:
-                style.raise_window(window.root)
-                return
         if session != self.session:
             self.show(session)
 
+    def key(self):
+        return self.machine, self.number, self.session
+
     def show(self, session):
-        if session not in self.app.tabs_of(self.machine, self.number):
-            session = self.app.sessions_of(self.machine, self.number)[0]
-        self.drafts[self.session] = self.input.get("1.0", "end-1c")
+        if self.input.get("1.0", "end-1c") or self.key() in self.app.work_drafts:
+            self.app.work_drafts[self.key()] = self.input.get("1.0", "end-1c")
         self.session = session
         self.input.delete("1.0", "end")
-        self.input.insert("1.0", self.drafts.get(session, ""))
-        self.mode.set(self.modes.get(session, tasks.DEFAULT_MODE))
+        self.input.insert("1.0", self.app.work_drafts.get(self.key(), ""))
+        self.mode.set(self.app.work_modes.get(self.key(), tasks.DEFAULT_MODE))
         self.about.config(text=tasks.MODES[self.tool][self.mode.get()][1])
         self.title()
         self.redraw()
@@ -289,11 +319,11 @@ class WorkWindow:
             if not messagebox.askyesno(
                     "dot-crew", f"{self.machine}에서 {self.tool.capitalize()}가 묻지 않고 명령을 실행해요.\n"
                                 f"{tasks.MODES[self.tool][mode][1]}\n이 창에서 그렇게 할까요?", parent=self.root):
-                mode = self.modes.get(self.session, tasks.DEFAULT_MODE)
+                mode = self.app.work_modes.get(self.key(), tasks.DEFAULT_MODE)
                 self.mode.set(mode)
             else:
                 self.confirmed.add(self.tool)
-        self.modes[self.session] = mode
+        self.app.work_modes[self.key()] = mode
         self.about.config(text=tasks.MODES[self.tool][mode][1])
 
     def redraw(self):
@@ -378,6 +408,60 @@ class WorkWindow:
             messagebox.showerror("dot-crew", "ssh나 터미널을 찾지 못해 열 수 없어요.", parent=self.root)
 
     def close(self):
+        text = self.input.get("1.0", "end-1c")
+        if self.session in self.held:
+            self.app.work_drafts[self.key()] = text
         if self in self.app.work:
             self.app.work.remove(self)
+            others = self.app.work_of(self.machine, self.number)
+            if others:  # 닫는 창의 탭은 남은 창으로. 어디에도 없는 세션이 생기지 않게
+                others[0].held |= self.held
         self.root.destroy()
+
+
+ROLE_NAMES = {"dev": "개발", "network": "네트워크", "windows": "윈도우", "security": "보안", "linux": "리눅스",
+              "aws": "클라우드"}
+
+
+def ask_avatar(window, title, name, role):
+    """아바타의 이름과 모습을 고르는 창. (이름, 직무)를 돌려주고, 취소하면 None."""
+    app = window.app
+    top = tk.Toplevel(window.root, bg=PAPER, padx=10, pady=8)
+    top.title(title)
+    top.geometry(f"+{window.root.winfo_rootx() + app.px(30)}+{window.root.winfo_rooty() + app.px(40)}")
+    tk.Label(top, text="이름 (예: 웹, 테스트)", bg=PAPER, fg=INK, font=(FONT, 9), anchor="w").pack(fill="x")
+    entry = tk.Entry(top, font=(FONT, 10))
+    entry.insert(0, name)
+    entry.pack(fill="x", pady=(0, 6))
+    grid = tk.Frame(top, bg=PAPER)
+    grid.pack()
+    chosen, result, cards = [role], [], {}
+    zoom = max(1, app.dot - 1)
+
+    def pick(key):
+        chosen[0] = key
+        for other, card in cards.items():
+            card.config(bg=ACCENT if other == key else PAPER)
+    top.images = []  # 그림은 창이 있는 동안 붙들어 둔다
+    for i, key in enumerate(sprites.ROLES):
+        picture = app.image("busy", 0, key) if zoom == app.dot else sprites.cut(app.sheet, "busy", 0, key, zoom)
+        top.images.append(picture)
+        card = cards[key] = tk.Label(grid, image=picture, text=ROLE_NAMES.get(key, key), compound="top", bg=PAPER,
+                                     fg=INK, font=(FONT, 8), cursor="hand2")
+        card.grid(row=i // 3, column=i % 3, padx=2, pady=2)
+        card.bind("<Button-1>", lambda _, key=key: pick(key))
+    pick(role)
+
+    def done():
+        result.append((entry.get().strip()[:20], chosen[0]))
+        top.destroy()
+    row = tk.Frame(top, bg=PAPER)
+    row.pack(fill="x", pady=(6, 0))
+    style.button(row, "확인", done, primary=True).pack(side="right")
+    style.button(row, "취소", top.destroy).pack(side="right", padx=4)
+    top.bind("<Return>", lambda _: done())
+    top.bind("<Escape>", lambda _: top.destroy())
+    style.front(top)
+    entry.focus_set()
+    top.wait_window()
+    return result[0] if result else None

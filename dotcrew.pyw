@@ -123,6 +123,7 @@ class App:
         self.help = self.nodes = None
         self.work = []  # 열린 작업 창들
         self.talks, self.panes = {}, {}  # (PC, 주소, 도구, 번호, 세션) → 대화, (PC, 번호) → {(도구, 세션): 이름} (탭 순서대로)
+        self.work_drafts, self.work_modes = {}, {}  # (PC, 번호, 세션) → 쓰던 글, 고른 권한. 창을 옮겨도 따라간다
         self.working = {}
         style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
@@ -299,7 +300,7 @@ class App:
         talks = [(s, self.talk_of(machine, number, s)) for s in sessions_]
         first = next((s for s, t in talks if t and t.asks), None) or next((s for s, t in talks if t and t.running),
                                                                           sessions_[0])
-        self.work.append(WorkWindow(self, machine, number, first))
+        self.work.append(WorkWindow(self, machine, number, first, set(sessions_)))
 
     def add_session(self, machine, number, tool):
         """세션 탭을 하나 더 만든다. 만든 세션을 돌려준다."""
@@ -312,9 +313,23 @@ class App:
         self.save_tabs(machine, number)
         return session
 
-    def pop_out(self, machine, number, session):
-        """탭을 창 밖으로 끌어내면 그 세션만의 창을 띄운다."""
-        self.work.append(WorkWindow(self, machine, number, session))
+    def pop_out(self, source, session, x, y):
+        """탭을 창 밖 (x, y)에 놓으면 그 세션만 따로 띄운다. 탭이 하나뿐인 창은 옮기기만 한다."""
+        place = x - self.px(60), y - self.px(12)
+        if len(source.held) < 2:
+            source.root.geometry(f"+{place[0]}+{place[1]}")
+            return
+        source.release(session)
+        window = WorkWindow(self, source.machine, source.number, session, {session})
+        window.root.geometry(f"+{place[0]}+{place[1]}")
+        self.work.append(window)
+
+    def merge(self, source, target, session):
+        """탭을 다른 창에 끌어 넣으면 그 창의 탭이 된다. 비게 된 창은 닫는다."""
+        target.held.add(session)
+        target.show(session)
+        source.release(session)
+        style.raise_window(target.root)
 
     def remove_session(self, machine, number, session):
         tabs = self.tabs_of(machine, number)
@@ -324,23 +339,16 @@ class App:
         if talk:
             talk.stop()
             del self.talks[machine, talk.address, session[0], number, session[1]]
-        order = list(tabs)
-        at = order.index(session)
         del tabs[session]
         self.save_tabs(machine, number)
-        near = list(tabs)[min(at, len(tabs) - 1)]
         for window in self.work_of(machine, number):
-            if window.session == session:
-                shown = {w.session for w in self.work_of(machine, number)}
-                if near in shown:
-                    window.close()
-                else:
-                    window.show(near)
+            if session in window.held:
+                window.release(session)
 
-    def add_job(self, machine, name):
+    def add_job(self, machine, name, role):
         """그 PC에 작업 아바타를 하나 더 두고 작업 창을 연다."""
         number = max(config.load_jobs(machine)) + 1
-        config.save_job(machine, number, {"name": name})
+        config.save_job(machine, number, {"name": name, "role": role})
         self.layout = None
         self.open_work(machine, number)
 
@@ -349,7 +357,9 @@ class App:
             self.talks.pop(key).stop()
         for window in self.work_of(machine, number):
             window.close()
-        self.panes.pop((machine, number), None)
+        for store in self.panes, self.work_drafts, self.work_modes:
+            for key in [k for k in store if k[:2] == (machine, number)]:
+                del store[key]
         config.save_job(machine, number, None)
         self.layout = None
 
@@ -643,6 +653,9 @@ class App:
             number = int(s.key[len(PC):])
             roles = list(sprites.ROLES)
             role = roles[(roles.index(sprites.role_for(s.machine, "")) + number - 1) % len(roles)]
+        if s.key.startswith(PC):  # 골라 둔 모습이 있으면 그것
+            chosen = self.jobs.get((s.machine, int(s.key[len(PC):])), {}).get("role")
+            role = chosen if chosen in sprites.ROLES else role
         item = self.canvas.create_image(x, 0, anchor="n", image=self.image(s.state, 0, role), tags=tag)
         self.layout.append((item, s.state, role))
         y = sprites.HEIGHT * self.dot + self.px(1)

@@ -744,15 +744,34 @@ class AppTest(unittest.TestCase):
                 window.put(third, target.winfo_rootx() + 3, target.winfo_rooty() + 3)
                 self.assertEqual(app.sessions_of("내 PC", 2), [third, ("codex", 1), first])
                 self.assertEqual(config.load_jobs("내 PC")[2]["tabs"][0], ["claude", 2, "서버"])
-                window.put(third, -50, -50)  # 창 밖에 놓으면 따로 뜬다
-                self.assertEqual([w.session for w in app.work], [first, third])
-                app.work[1].talk.asks.clear()
+                window.put(third, -50, -50)  # 창 밖에 놓으면 그 세션만 따로 뜬다
+                popped = app.work[1]
+                self.assertEqual((window.own(), popped.own()), ([("codex", 1), first], [third]))
+                popped.root.update()
+                popped.put(third, -50, -50)  # 탭이 하나뿐인 창은 더 늘지 않는다
+                self.assertEqual(len(app.work), 2)
+                popped.close()  # 닫으면 탭은 남은 창으로 돌아간다
+                self.assertEqual(window.own(), [third, ("codex", 1), first])
+                window.put(third, -50, -50)
+                popped = app.work[1]
+                popped.root.geometry("+0+0")
+                window.root.geometry("+700+0")
+                popped.root.update()
+                popped.put(third, window.root.winfo_rootx() + 40, window.root.winfo_rooty() + 40)  # 다시 합치기
+                self.assertEqual((app.work, window.own()), ([window], [third, ("codex", 1), first]))
+                window.root.iconify()
+                app.open_work("내 PC", 2)  # 아바타를 누르면 최소화한 창이 다시 올라온다
+                window.root.update()
+                self.assertEqual(window.root.state(), "normal")
                 app.remove_session("내 PC", 2, third)
-                self.assertEqual([w.session for w in app.work][0], first)
-                self.assertEqual(app.sessions_of("내 PC", 2), [("codex", 1), first])
                 app.remove_session("내 PC", 2, ("codex", 1))
                 app.remove_session("내 PC", 2, first)  # 마지막 하나는 남는다
-                self.assertEqual(app.sessions_of("내 PC", 2), [first])
+                self.assertEqual((app.sessions_of("내 PC", 2), window.own()), ([first], [first]))
+                with mock.patch.object(sys.modules["workwindow"], "ask_avatar", lambda *a: ("서버", "linux")):
+                    window.edit()
+                app.root.update()
+                self.assertEqual(config.load_jobs("내 PC")[2]["role"], "linux")
+                self.assertIn("서버", window.root.title())
             finally:
                 app.quit()
 

@@ -48,5 +48,7 @@ def front(window):
 
 
 def raise_window(window):
+    if window.state() != "normal" and window.state() != "zoomed":
+        window.deiconify()  # 최소화해 둔 창은 lift만으로는 안 올라온다
     window.lift()
     window.focus_force()
