@@ -466,6 +466,22 @@ class ConnectTest(unittest.TestCase):
             self.assertIn("-s claude-api claude", connect.command("claude", "/w/api")[-1])
             self.assertIn("-s claude-my-lab claude", connect.command("claude", "/w/my lab")[-1])
 
+    def test_address_start_and_ssh_hosts(self):
+        self.assertEqual(connect.address_start([{"ssh": "root@192.168.111.100"}]), "root@192.168.111.")
+        self.assertEqual(connect.address_start([{"ssh": "my-server"}]), "")
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "config")
+            with open(path, "w") as f:
+                f.write("Host web db\n  HostName 10.0.0.1\nHost *\nhost=web lab\n")
+            self.assertEqual(connect.ssh_hosts(path), ["web", "db", "lab"])
+            self.assertEqual(connect.ssh_hosts(path + "x"), [])
+
+    def test_my_address(self):
+        address = connect.my_address()
+        self.assertTrue(address == "" or config.ADDRESS.fullmatch(address) or "@" in address)
+        with mock.patch.object(connect.socket, "socket", side_effect=OSError):
+            self.assertEqual(connect.my_address(), "")
+
     def test_this_pc_settings_are_saved(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "config.json")

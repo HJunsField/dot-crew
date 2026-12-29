@@ -552,6 +552,19 @@ class NodeForm:
         self.field = tk.Entry(self.root, font=(FONT, 10), width=30)
         self.field.pack(fill="x", pady=(0, 6))
         self.field.bind("<Return>", lambda _: self.start())
+        try:
+            nodes = config.load().get("vms", [])
+        except config.ConfigError:
+            nodes = []
+        self.field.insert(0, connect.address_start(nodes))  # 마지막 숫자만 치면 되게
+        self.field.icursor("end")
+        taken = {node["ssh"] for node in nodes}
+        known = [name for name in connect.ssh_hosts() if name not in taken and config.ADDRESS.fullmatch(name)][:4]
+        if known:  # ~/.ssh/config에 적어 둔 컴퓨터는 누르면 채워진다
+            picks = tk.Frame(self.root, bg=PAPER)
+            picks.pack(fill="x", pady=(0, 6))
+            for name in known:
+                style.button(picks, name, lambda name=name: self.pick(name), size=8).pack(side="left", padx=(0, 4))
         self.button = style.button(self.root, "연결", self.start, primary=True)
         self.button.pack(anchor="w")
         self.note = tk.Label(self.root, bg=PAPER, fg=INK, font=(FONT, 9), anchor="w", justify="left",
@@ -591,11 +604,16 @@ class NodeForm:
             tk.Label(row, text=f"{node['name']}  {node['ssh']}", bg=PAPER, fg=FAINT, font=(FONT, 8),
                      anchor="w").pack(side="left")
 
+    def pick(self, name):
+        self.field.delete(0, "end")
+        self.field.insert(0, name)
+        self.start()
+
     def start(self):
         if str(self.button["state"]) == "disabled":
             return
         address = self.field.get().strip()
-        if not config.ADDRESS.fullmatch(address):
+        if not config.ADDRESS.fullmatch(address) or address.endswith("."):
             self.note.config(text="주소는 사용자이름@192.168.0.10 모양이어야 해요.")
             return
         name = self.free_name(address)
@@ -680,6 +698,13 @@ class NodeSettings:
             field.bind("<Return>", lambda _: self.save())
         if self.local:
             style.button(self.root, "폴더 찾기", self.browse, size=8).pack(anchor="e", pady=(0, 6))
+            mine = connect.my_address()
+            line = tk.Frame(self.root, bg=PAPER)
+            line.pack(fill="x", pady=(0, 8))
+            tk.Label(line, text=f"이 PC의 주소: {mine or '네트워크에 연결돼 있지 않아요'}", bg=PAPER, fg=FAINT,
+                     font=(FONT, 8), anchor="w").pack(side="left")
+            if mine:
+                style.button(line, "복사", lambda: self.copy(mine), size=8).pack(side="right")
         row = tk.Frame(self.root, bg=PAPER)
         row.pack(fill="x")
         for text, command in (("저장", self.save), ("Claude 연결", lambda: self.open_tool("claude")),
@@ -691,6 +716,11 @@ class NodeSettings:
                              wraplength=self.app.px(290))
         self.note.pack(fill="x")
         self.root.bind("<Escape>", lambda _: self.root.destroy())
+
+    def copy(self, text):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.note.config(text="주소를 복사했어요.")
 
     def browse(self):
         chosen = filedialog.askdirectory(parent=self.root, initialdir=self.fields["folder"].get() or self.auto)

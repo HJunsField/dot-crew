@@ -1,8 +1,10 @@
 """[Claude 연결], [Codex 연결]: 깔려 있으면 새 터미널에서 켜고, 없으면 공식 설치 명령을 돌린다."""
+import getpass
 import os
 import re
 import shlex
 import shutil
+import socket
 
 import codex
 import realwindow
@@ -16,6 +18,38 @@ INSTALL = {
     ("codex", True): "irm https://chatgpt.com/codex/install.ps1 | iex",
     ("codex", False): "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
 }
+
+
+def my_address():
+    """이 PC의 "사용자이름@IP". 네트워크가 없으면 "". 아무것도 보내지 않고, 바깥으로 나갈 때 쓸 IP만 묻는다."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("10.255.255.255", 1))
+            ip = probe.getsockname()[0]
+        return "" if ip.startswith(("127.", "0.")) else f"{getpass.getuser()}@{ip}"
+    except (OSError, KeyError, ImportError):
+        return ""
+
+
+def address_start(nodes):
+    """[+]의 주소 칸에 미리 적을 앞부분. 더해 둔 마지막 노드(없으면 이 PC)의 사용자와 네트워크. "me@192.168.0." """
+    last = nodes[-1]["ssh"] if nodes else my_address()
+    match = re.fullmatch(r"((?:[^@]+@)?(?:\d{1,3}\.){3})\d{1,3}", last)
+    return match.group(1) if match else ""
+
+
+def ssh_hosts(path=""):
+    """~/.ssh/config에 적어 둔 컴퓨터 이름들. *나 ?가 든 것은 뺀다."""
+    names = []
+    try:
+        with open(path or os.path.expanduser("~/.ssh/config"), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                words = line.replace("=", " ", 1).split()
+                if words[:1] and words[0].lower() == "host":
+                    names += [w for w in words[1:] if not set(w) & set("*?!") and w not in names]
+    except OSError:
+        pass
+    return names
 
 
 def found(tool):
