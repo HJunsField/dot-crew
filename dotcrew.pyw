@@ -591,6 +591,16 @@ class App:
             self.images[key] = sprites.cut(self.sheet, state, frame, role, self.dot)
         return self.images[key]
 
+    def machine_state(self, machine, working, found):
+        """PC의 첫 캐릭터가 보일 (상태, 작은 말). 급한 것이 이긴다: 답 대기 > 완료 > 오류 > 일 중 > 끊김."""
+        ours = [s for s in found if s.machine == machine]
+        order = "waiting", "done", "stopped", "busy", "lost", "unknown"
+        best = min((s for s in ours if s.state in order), key=lambda s: order.index(s.state), default=None)
+        if not best or order.index(working if working in order else "unknown") < order.index(best.state):
+            return working, ""
+        name = self.names.get((machine, best.key), "") if best.key else ""
+        return best.state, " · ".join(part for part in (name, best.detail) if part)
+
     def redraw(self):
         """캐릭터 목록이 바뀌었을 때만 부른다. 평소에는 그림만 바꾼다."""
         cats, c = sessions.in_order(self.cats()), self.canvas
@@ -602,21 +612,17 @@ class App:
                 who = self.jobs.get((name, number), {}).get("name", "")
                 self.toaster.show(f"{name} · {who}" if who else f"{name} 작업", "허락을 기다려요")
         self.names = sessions.folder_names(cats)  # 세션들의 이름. 아바타의 이름은 아래에서 더한다
-        # PC 하나가 둘로 보이지 않게: 전할 것이 없는(쉬는) 터미널 세션은 PC 캐릭터에 합친다.
-        # 못 읽은 것(끊김·모름)은 PC의 일이라 PC 캐릭터가 말한다
-        broken_states = "lost", "unknown"
-        trouble = {s.machine: s for s in cats if s.state in broken_states}
-        cats = [s for s in cats if s.key and (s.state not in ("idle", *broken_states) or (s.machine, s.key) in self.marks)]
+        # 캐릭터는 아바타를 만든 만큼만. 터미널·앱 세션의 상태는 그 PC의 첫 캐릭터가 대신 보여 준다
         mine = []
         for name, number in self.jobs:
-            state, broken = self.working.get((name, number)), trouble.get(name)
-            if state or not broken:
-                mine.append(sessions.Session(name, f"{PC}{number}", state or "idle"))
-            else:
-                mine.append(sessions.Session(name, f"{PC}{number}", broken.state, detail=broken.detail))
+            state, detail = self.working.get((name, number), "idle"), ""
+            if number == 1:
+                state, detail = self.machine_state(name, state, cats)
+            mine.append(sessions.Session(name, f"{PC}{number}", state, detail=detail))
         for card, id in zip(mine, self.jobs):
             self.names[card.machine, card.key] = self.jobs[id].get("name") or (f"작업 {id[1]}" if id[1] > 1 else "")
-        cats = mine + cats
+        total = [s.state for s in cats if s.key] + [s for s in self.working.values() if s == "waiting"]
+        cats = mine
         c.delete("all")
         self.layout = []
         columns = max(1, c.winfo_width() // self.cell_w)
@@ -633,8 +639,7 @@ class App:
         if max(y, self.px(140)) != self.cats_h:
             self.cats_h = max(y, self.px(140))
             self.root.after_idle(self.settle)
-        count = {state: sum(s.state == state for s in cats if not s.key.startswith(PC) or s.state == "waiting")
-                 for state in sessions.ORDER}
+        count = {state: total.count(state) for state in sessions.ORDER}
         self.summary.config(text=f"답변 대기 {count['waiting']} · 완료 {count['done']} · 일 중 {count['busy']}")
 
     def draw_cat(self, s, tag, x):
@@ -649,6 +654,8 @@ class App:
         small = s.detail if s.state in shown else ""  # 끊긴 까닭은 누르면 보인다
         if s.key.startswith(PC):
             big = "시켜 주세요" if s.state == "idle" else sessions.LABEL[s.state]
+        if s.key == f"{PC}1":
+            id = next((key for key in self.marks if key[0] == s.machine), id)
         if id in self.marks:
             paint, big, small, _ = self.marks[id]
         y, color = -self.px(9), INK if paint else FAINT

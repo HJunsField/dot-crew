@@ -388,7 +388,7 @@ class WorkWindow:
         tk.Label(self.terms, text="켜 둔 터미널", bg=PAPER, fg=FAINT, font=(FONT, 8)).pack(side="left", padx=(0, 4))
         for s in found[:4]:
             style.button(self.terms, f"{names[s.machine, s.key] or '세션'} · {sessions.LABEL[s.state]}",
-                         lambda s=s: self.app.open(s), size=8).pack(side="left", padx=(0, 4))
+                         lambda s=s: self.app.open(s), primary=s.state in ("waiting", "done", "stopped"), size=8).pack(side="left", padx=(0, 4))
         self.terms.pack(fill="x", pady=(0, 4), before=self.line2)
 
     def tick(self):
