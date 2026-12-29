@@ -40,7 +40,7 @@ class CatWindow:
 
         bottom = self.row(side="bottom")
         self.send_button = self.button(bottom, "보내기 (Ctrl+Enter)", self.send)
-        self.button(bottom, "진짜 창 열기", self.open_real)
+        self.button(bottom, "터미널에서 열기", self.open_real)
         self.note = self.label(side="bottom")
         self.text = tk.Text(self.root, height=6, width=10, font=(FONT, 10), wrap="word", undo=True)
         self.text.pack(side="bottom", fill="x", pady=4)
@@ -185,7 +185,7 @@ class CatWindow:
             self.show_page()
             waiting = s and s.state == "waiting"
             self.ask(f"묻고 있어요 ({time.strftime('%H:%M:%S')}에 읽음) — {found.question or '무엇인지는 읽지 못했어요.'}\n"
-                     "답은 [진짜 창 열기]로 가서 하세요." if waiting else "")
+                     "답하려면 [터미널에서 열기]를 누르세요." if waiting else "")
         if self.old and s and (self.tries or s.state == "done") and self.tries < RETRIES:
             self.root.after(1000, lambda: self.load(again=True))
         self.stale = bool(s) and self.count() != self.worked
@@ -227,7 +227,7 @@ class CatWindow:
         self.back_button.config(state="normal" if self.shown > 0 else "disabled")
         self.next_button.config(state="normal" if self.shown < len(self.answers) - 1 else "disabled")
 
-    # ---- 복사, 보내기, 진짜 창 ----
+    # ---- 복사, 보내기, 터미널 열기 ----
 
     def copy_all(self):
         if self.answers:

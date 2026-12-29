@@ -10,6 +10,7 @@ import tkinter as tk
 from ctypes import wintypes
 from tkinter import messagebox
 
+import codex
 import config
 import realwindow
 import sender
@@ -29,6 +30,14 @@ REST = 10                        # 초. 계속 닿지 않는 컴퓨터를 두드
 SETUP_WAIT = 180                 # 초. 새 노드에 열쇠를 넣는 것을 기다리는 시간
 DOTS = (1, 2, 3)                 # 고를 수 있는 캐릭터 크기
 SEND_WAIT = 12                   # 초. 보낸 뒤 일하기 시작하는 것을 이만큼 기다려 본다
+
+
+def empty_words():
+    """캐릭터가 없을 때의 안내. 내 PC에서 무엇이 잡혔는지 같이 보여 준다."""
+    found = " · ".join(f"{name} {'✓' if ok else '✗'}" for name, ok in
+                       (("Claude Code", sessions.find_claude()), ("Codex", codex.command())))
+    return ("내 PC는 자동으로 연결돼 있어요.\n" + found + " · Claude 앱은 설치 없이\n\n"
+            "켜고 말을 걸면 캐릭터가 나타나요. 방법은 [?]")
 
 
 class Watcher(threading.Thread):
@@ -394,8 +403,7 @@ class App:
         if not cats:  # 창이 텅 비면 고장 난 것처럼 보인다
             c.create_text(max(c.winfo_width(), self.cell_w * 3) // 2, self.px(30), fill=FAINT, font=(FONT, 9),
                           anchor="n", justify="center",
-                          text="아직 보여 줄 세션이 없어요.\nClaude Code, Codex, Claude 앱의 Code 탭에서\n"
-                               "말을 걸면 나타나요. 방법은 [?]")
+                          text=empty_words())
         columns = max(1, c.winfo_width() // self.cell_w)
         y = 0
         for start in range(0, len(cats), columns):  # 한 줄씩. 이름이 긴 캐릭터가 있으면 그 줄만 높아진다

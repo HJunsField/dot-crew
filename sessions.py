@@ -78,7 +78,7 @@ def born(pid):
 
 def find_claude():
     """claude의 경로. 리눅스의 앱 메뉴로 켜면 ~/.local/bin이 PATH에 없을 수 있어 거기도 본다."""
-    more = "" if WINDOWS else os.pathsep + os.path.join(HOME, ".local", "bin")
+    more = os.pathsep + os.path.join(HOME, ".local", "bin")  # 깐 직후에는 PATH에 아직 없을 수 있다
     return shutil.which("claude", path=os.environ.get("PATH", os.defpath) + more)
 
 

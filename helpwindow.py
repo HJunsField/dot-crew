@@ -28,12 +28,12 @@ FINGERPRINT = "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
 # 단계는 (설명, 명령). 명령이 None이면 설명만 보인다. 명령 하나는 한 번에 붙여 넣어도 되는 것만 담는다.
 GUIDE = [
     ("사용법", "", [
-        ("세션 하나에 캐릭터 하나. 답을 기다리는 세션이 맨 앞입니다.", None),
-        ("캐릭터를 누르면 마지막 답을 읽고 복사합니다.", None),
+        ("내 PC는 자동으로 연결됩니다. Claude Code, Codex, Claude 앱(Code 탭)에서 말을 걸면 캐릭터가 나타납니다.", None),
+        ("캐릭터를 누르면 마지막 답을 읽고 복사합니다. 답을 기다리는 캐릭터가 맨 앞입니다.", None),
         ("글을 쓰고 Ctrl+Enter로 보냅니다. 캐릭터 아래가 ✎ 글 넣기일 때만 됩니다.", None),
-        ("[진짜 창 열기]는 그 세션의 터미널을 엽니다. (Claude Code)", None),
-        ("[+ 노드]에 주소만 넣고 [연결]. 처음이면 뜨는 터미널에 yes와 비밀번호를 칩니다.", None),
-        ("창 크기는 가장자리를 끌어 바꿉니다. 캐릭터 크기는 캐릭터 위에서 Ctrl+휠, 또는 Ctrl +/−.", None),
+        ("[터미널에서 열기]: 그 세션이 돌고 있는 터미널을 화면에 띄웁니다. 허락(y/n)을 눌러야 할 때 씁니다.", None),
+        ("다른 컴퓨터는 [+ 노드]로 한 번만 더하면, 다음부터 자동으로 연결됩니다.", None),
+        ("창 크기는 가장자리를 끌어 바꿉니다. 캐릭터 크기는 Ctrl+휠 또는 Ctrl +/−.", None),
     ]),
     ("처음 설치", "이 PC", {
         "windows": [
@@ -66,8 +66,8 @@ GUIDE = [
         ],
     }),
     ("Codex 연결", "이 PC · 노드", [
-        ("상태, 허락 대기, 답 읽기와 복사, 글 넣기, 진짜 창 열기가 됩니다.", None),
-        ("허락 대기와 진짜 창 열기는 codex를 --no-daemon으로 켜면 안 됩니다.", None),
+        ("상태, 허락 대기, 답 읽기와 복사, 글 넣기, 터미널에서 열기가 됩니다.", None),
+        ("허락 대기와 터미널에서 열기는 codex를 --no-daemon으로 켜면 안 됩니다.", None),
         ("노드의 Codex: 노드에 python3와 codex가 있으면 같이 나옵니다.", None),
         ("창을 끈 Codex 세션에도 글이 맡겨지고, 뒤에서 실행되거나 다음에 이을 때 실행될 수 있습니다.", None),
         ("설치합니다. Node.js가 있어야 합니다.", "npm install -g @openai/codex"),
@@ -97,24 +97,11 @@ GUIDE = [
         ("⑦ WSL 안: 지문을 적어 둡니다.", FINGERPRINT),
         ("주소는 그 Windows의 IP입니다. WSL이 꺼지면 끊기니 WSL 창을 하나 켜 두세요.", "ipconfig"),
     ]),
-    ("노드 연결", "이 PC에서", {
-        "windows": [
-            ("열쇠가 있는지 봅니다. True면 다음 단계는 건너뜁니다.", r"Test-Path $env:USERPROFILE\.ssh\id_ed25519"),
-            ("열쇠를 만듭니다. 묻는 것에는 모두 Enter만 누릅니다.", "ssh-keygen -t ed25519"),
-            ("공개 열쇠를 넣습니다. 지문이 같을 때만 yes, 그다음 노드 비밀번호.",
-             r'type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh {address} "umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys"'),
-            ("비밀번호 없이 목록이 나오면 됩니다.",
-             "ssh -o BatchMode=yes {address} 'PATH=$HOME/.local/bin:$PATH claude agents --json'"),
-            ("창의 [+ 노드]에 이 주소를 넣습니다.", "{address}"),
-        ],
-        "linux": [
-            ("열쇠가 없으면 만듭니다. 묻는 것에는 모두 Enter만 누릅니다. 덮어쓸지 물으면 n.", "ssh-keygen -t ed25519"),
-            ("공개 열쇠를 넣습니다. 지문이 같을 때만 yes, 그다음 노드 비밀번호.", "ssh-copy-id {address}"),
-            ("비밀번호 없이 목록이 나오면 됩니다.",
-             "ssh -o BatchMode=yes {address} 'PATH=$HOME/.local/bin:$PATH claude agents --json'"),
-            ("창의 [+ 노드]에 이 주소를 넣습니다.", "{address}"),
-        ],
-    }),
+    ("노드 연결", "주소만 넣기", [
+        ("창의 [+ 노드]에 사용자이름@주소를 넣고 [연결]을 누릅니다.", "{address}"),
+        ("처음이면 터미널 창이 뜹니다. 지문이 노드에서 적은 것과 같으면 yes, 그다음 비밀번호를 칩니다.", None),
+        ("끝. SSH 열쇠는 알아서 만들어 넣고, 다음부터는 켤 때 자동으로 연결됩니다.", None),
+    ]),
     ("노드에서 일하기", "tmux", [
         ("노드가 Windows면 먼저 WSL에 들어갑니다.", "wsl"),
         ("작업 폴더에서 tmux로 켭니다. 그래야 창에서 글을 넣을 수 있습니다.", "tmux new -s work -c {work} claude"),

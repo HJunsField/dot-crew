@@ -48,8 +48,11 @@ def command():
     그래서 그 안에서 부르는 node와 codex.js를 직접 켠다.
     """
     more = ""
-    if os.name != "nt":  # 앱 메뉴나 SSH로 켜면 PATH에 없을 수 있는 자리
-        more = "".join(os.pathsep + os.path.expanduser(p) for p in ("~/.local/bin", "~/.npm-global/bin"))
+    # 앱 메뉴나 SSH로 켜면, 또는 깐 직후에는 PATH에 없을 수 있는 자리
+    places = ["~/.local/bin", "~/.npm-global/bin"]
+    if os.name == "nt":
+        places = [os.path.join(os.environ.get("APPDATA", "~"), "npm")]
+    more = "".join(os.pathsep + os.path.expanduser(p) for p in places)
     found = shutil.which("codex", path=os.environ.get("PATH", os.defpath) + more)
     if not found or not found.lower().endswith((".cmd", ".bat", ".ps1")):
         return [found] if found else None
