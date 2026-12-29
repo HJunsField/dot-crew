@@ -47,6 +47,8 @@ GUIDE = [
             ("[+] → 내 PC [설정]의 [Claude 연결] / [Codex 연결]을 누릅니다. 없으면 물어보고 깔아 줍니다. 처음엔 로그인하세요.", None),
             ("[Claude 연결]이 설치할 때 실행하는 명령", claude),
             ("[Codex 연결]이 설치할 때 실행하는 명령", codex_),
+            ("Claude가 이미 깔려 있으면: 켜기만", "claude"),
+            ("Codex가 이미 깔려 있으면: 켜기만", "codex"),
             ("Claude 데스크톱 앱의 Code 탭은 설치 없이 '· 앱'으로 나옵니다. 보기만 됩니다.", None),
             ("Codex를 --no-daemon으로 켜면 허락 대기 표시와 터미널에서 열기가 안 됩니다.", None),
         ]
@@ -81,7 +83,11 @@ GUIDE = [
         ("Ubuntu / Debian: SSH를 깔고 켭니다.", NODE_NEEDS),
         ("Rocky / RHEL: SSH를 깔고 켭니다.",
          "sudo dnf install -y openssh-server tmux curl python3 && sudo systemctl enable --now sshd"),
+        ("SSH가 이미 깔려 있으면: 켜기만 (Ubuntu / Debian)", "sudo systemctl enable --now ssh"),
+        ("SSH가 이미 깔려 있으면: 켜기만 (Rocky / RHEL)", "sudo systemctl enable --now sshd"),
         ("Claude Code를 깔고 한 번 켜서 로그인합니다.", "curl -fsSL https://claude.ai/install.sh | bash"),
+        ("Claude Code가 이미 깔려 있으면: 켜기만", "claude"),
+        ("Codex가 이미 깔려 있으면: 켜기만", "codex"),
         ("방화벽(ufw)을 쓰면 SSH를 허락합니다.", "sudo ufw allow ssh"),
         ("나오는 글이 [+]에 넣을 주소입니다.", ADDRESS_OF),
         ("지문을 적어 둡니다. 처음 연결할 때 견줍니다.", FINGERPRINT),
@@ -103,6 +109,10 @@ GUIDE = [
         system: [
             ("캐릭터가 안 나와요: 그 세션에서 말을 한 번 걸어야 나옵니다.", None),
             ("'연결 끊김': 노드가 켜져 있는지, SSH가 되는지 봅니다.", "ssh {address} exit"),
+            ("가상 머신(VMware 등)이 안 붙어요: 이 PC에서 22번 포트가 닿는지 봅니다.",
+             "Test-NetConnection {host} -Port 22" if system == "windows" else "nc -vz {host} 22"),
+            ("안 닿으면 노드 안에서: SSH가 켜져 있는지(active), 주소가 맞는지 봅니다.",
+             "systemctl is-active ssh; hostname -I"),
             ("노드를 다시 만들어 지문이 바뀐 것이 맞을 때", "ssh-keygen -R {host}"),
             ("창이 이상해요: 오류 글을 보면서 켭니다.", f"cd {{folder}}{joint} {python} dotcrew.pyw"),
         ]

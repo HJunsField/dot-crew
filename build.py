@@ -4,7 +4,10 @@ Windows exe는 Windows에서 만든다. 먼저:  python -m pip install -r requir
 """
 import os
 import shutil
+import subprocess
 import sys
+
+import bundle
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -16,9 +19,11 @@ def build():
     icon = os.path.join("assets", "dotcrew.ico")
     spec = f"""
 import os
+from PyInstaller.utils.hooks import collect_submodules
+ssh = collect_submodules("asyncssh")  # 실행 중에 이름으로 불러와서, 알려 줘야 들어간다
 datas = [("assets", "assets"), ("codex.py", ".")]  # codex.py는 노드에 글 그대로 보낸다
-app = Analysis(["dotcrew.py"], pathex=[{HERE!r}, {os.path.join(HERE, "libs")!r}], datas=datas)
-tool = Analysis(["tool.py"], pathex=app.pathex, hiddenimports=["setup_node", "win_send", "realwindow", "shortcut"])
+app = Analysis(["dotcrew.py"], pathex=[{HERE!r}, {os.path.join(HERE, "libs")!r}], datas=datas, hiddenimports=ssh)
+tool = Analysis(["tool.py"], pathex=app.pathex, hiddenimports=ssh + ["setup_node", "win_send", "realwindow", "shortcut", "remote"])
 first = EXE(PYZ(app.pure), app.scripts, exclude_binaries=True, name="dot-crew", console=False, icon={icon!r})
 second = EXE(PYZ(tool.pure), tool.scripts, exclude_binaries=True, name="dot-crew-tool", console=True, icon={icon!r})
 COLLECT(first, app.binaries, app.datas, second, tool.binaries, tool.datas, name="dot-crew")
@@ -34,6 +39,9 @@ COLLECT(first, app.binaries, app.datas, second, tool.binaries, tool.datas, name=
             if os.path.exists(made):
                 os.remove(made)
     out = os.path.join("dist", "dot-crew")
+    # 빠진 DLL이 있어도 PyInstaller는 경고만 하고 만든다. 켜 보고 안 되면 여기서 멈춘다.
+    if subprocess.run([os.path.join(out, bundle.TOOL), "check"]).returncode:
+        sys.exit("만든 exe에 빠진 부품이 있어요. 위의 오류와 'Library not found' 경고를 보세요.")
     for name in "LICENSE", "NOTICE", "README.md":
         shutil.copy(name, out)
     if os.name == "nt":

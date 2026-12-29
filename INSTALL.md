@@ -152,7 +152,19 @@ sudo dnf install -y openssh-server tmux curl python3
 sudo systemctl enable --now sshd
 ```
 
-Claude Code를 깔고, `claude`를 한 번 켜서 로그인합니다.
+SSH가 **이미 깔려 있으면 켜기만** 하면 됩니다. (Ubuntu / Debian은 `ssh`, Rocky / RHEL은 `sshd`)
+
+```bash
+sudo systemctl enable --now ssh
+```
+
+Claude Code를 깔고, `claude`를 한 번 켜서 로그인합니다. **이미 깔려 있으면** 설치 명령은 건너뛰고 켜기만 합니다.
+
+```bash
+claude
+```
+
+설치 명령은 이렇습니다.
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash
