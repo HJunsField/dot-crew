@@ -727,20 +727,32 @@ class AppTest(unittest.TestCase):
                 self.assertIn("웹", text)
                 self.assertEqual(text.count("✎ 작업 시키기"), 2)
                 app.open_work("내 PC", 2)
-                app.add_session("내 PC", 2, "claude")
+                window, = app.work
+                window.add_tab("claude")  # 창이 아니라 탭이 는다
+                self.assertEqual(len(app.work), 1)
+                self.assertEqual(window.root.title(), "내 PC · 웹 · 세션 3 · Claude")
+                first, third = ("claude", 1), ("claude", 2)
+                self.assertIsNot(window.talk, app.talk_of("내 PC", 2, first))
+                window.talk.asks.append(("Bash make", None))
+                window.pick(first)
+                window.update()
+                self.assertEqual(window.tab_widgets[third][1].cget("text"), "세션 3 · Claude !")
+                app.rename_session("내 PC", 2, third, "서버")
                 app.root.update()
-                first, second = app.work
-                self.assertEqual(second.root.title(), "내 PC · 웹 · Claude 2")
-                self.assertIsNot(first.talk, second.talk)
-                second.talk.asks.append(("Bash make", None))
-                first.update()
-                self.assertIn("Claude 2 !", [b.cget("text") for b in first.tabs.winfo_children()])
-                first.pick(("claude", 2))  # 다른 창에 떠 있으면 이 창은 그대로
-                self.assertEqual(first.session, ("claude", 1))
-                second.talk.asks.clear()
-                app.remove_session("내 PC", 2, ("claude", 2))
-                self.assertEqual(app.work, [first])
-                self.assertEqual(app.sessions_of("내 PC", 2), [("claude", 1), ("codex", 1)])
+                # 첫 탭 위에 놓으면 자리가 바뀐다
+                target = window.tab_widgets[first][0]
+                window.put(third, target.winfo_rootx() + 3, target.winfo_rooty() + 3)
+                self.assertEqual(app.sessions_of("내 PC", 2), [third, ("codex", 1), first])
+                self.assertEqual(config.load_jobs("내 PC")[2]["tabs"][0], ["claude", 2, "서버"])
+                window.put(third, -50, -50)  # 창 밖에 놓으면 따로 뜬다
+                self.assertEqual([w.session for w in app.work], [first, third])
+                app.work[1].talk.asks.clear()
+                app.remove_session("내 PC", 2, third)
+                self.assertEqual([w.session for w in app.work][0], first)
+                self.assertEqual(app.sessions_of("내 PC", 2), [("codex", 1), first])
+                app.remove_session("내 PC", 2, ("codex", 1))
+                app.remove_session("내 PC", 2, first)  # 마지막 하나는 남는다
+                self.assertEqual(app.sessions_of("내 PC", 2), [first])
             finally:
                 app.quit()
 

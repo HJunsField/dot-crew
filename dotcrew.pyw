@@ -122,7 +122,7 @@ class App:
         style.button(bar, "+", self.show_nodes, size=8, width=2).pack(side="right")
         self.help = self.nodes = None
         self.work = []  # 열린 작업 창들
-        self.talks, self.panes = {}, {}  # (PC, 주소, 도구, 번호, 세션) → 대화, (PC, 번호) → [(도구, 세션)]
+        self.talks, self.panes = {}, {}  # (PC, 주소, 도구, 번호, 세션) → 대화, (PC, 번호) → {(도구, 세션): 이름} (탭 순서대로)
         self.working = {}
         style.button(bar, "?", self.show_help, size=8, width=2).pack(side="right", padx=2)
         self.summary.pack(side="left", padx=6)      # 단추 뒤에 놓아야 창이 좁을 때 단추가 아니라 이 글이 잘린다
@@ -246,8 +246,41 @@ class App:
         return now
 
     def sessions_of(self, machine, number):
-        """그 아바타의 세션들 [(도구, 번호)]. 처음에는 Claude와 Codex 하나씩."""
-        return self.panes.setdefault((machine, number), [(tool, 1) for tool in tasks.MODES])
+        """그 아바타의 세션들 [(도구, 번호)], 탭 순서대로. 처음에는 Claude와 Codex 하나씩."""
+        return list(self.tabs_of(machine, number))
+
+    def tabs_of(self, machine, number):
+        """{(도구, 번호): 세션 이름}. config.json에 적어 둔 것을 처음 한 번 읽는다."""
+        if (machine, number) not in self.panes:
+            tabs = {}
+            for tab in config.load_jobs(machine).get(number, {}).get("tabs", []):
+                try:
+                    tool, index, name = tab
+                    if tool in tasks.MODES:
+                        tabs[tool, int(index)] = str(name)
+                except (TypeError, ValueError):
+                    pass  # 손으로 고치다 틀린 것은 건너뛴다
+            self.panes[machine, number] = tabs or {(tool, 1): f"세션 {i}" for i, tool in enumerate(tasks.MODES, 1)}
+        return self.panes[machine, number]
+
+    def save_tabs(self, machine, number):
+        try:
+            config.save_job(machine, number, {"tabs": [[*s, name] for s, name in self.tabs_of(machine, number).items()]})
+        except (config.ConfigError, OSError):
+            pass  # 다음에 켤 때 탭이 처음 모양일 뿐이다
+
+    def rename_session(self, machine, number, session, name):
+        self.tabs_of(machine, number)[session] = name
+        self.save_tabs(machine, number)
+
+    def swap_sessions(self, machine, number, one, other):
+        """탭 두 개의 자리를 바꾼다."""
+        tabs = self.tabs_of(machine, number)
+        order = list(tabs)
+        i, j = order.index(one), order.index(other)
+        order[i], order[j] = order[j], order[i]
+        self.panes[machine, number] = {s: tabs[s] for s in order}
+        self.save_tabs(machine, number)
 
     def talk_of(self, machine, number, session):
         """세션의 대화. 아직 말을 걸지 않았으면 None."""
@@ -269,21 +302,40 @@ class App:
         self.work.append(WorkWindow(self, machine, number, first))
 
     def add_session(self, machine, number, tool):
-        """아바타에 세션을 하나 더 두고 새 창으로 연다."""
-        mine = self.sessions_of(machine, number)
-        session = tool, max((n for t, n in mine if t == tool), default=0) + 1
-        mine.append(session)
+        """세션 탭을 하나 더 만든다. 만든 세션을 돌려준다."""
+        tabs = self.tabs_of(machine, number)
+        session = tool, max((n for t, n in tabs if t == tool), default=0) + 1
+        k = 1
+        while f"세션 {k}" in tabs.values():
+            k += 1
+        tabs[session] = f"세션 {k}"
+        self.save_tabs(machine, number)
+        return session
+
+    def pop_out(self, machine, number, session):
+        """탭을 창 밖으로 끌어내면 그 세션만의 창을 띄운다."""
         self.work.append(WorkWindow(self, machine, number, session))
 
     def remove_session(self, machine, number, session):
+        tabs = self.tabs_of(machine, number)
+        if len(tabs) < 2:
+            return  # 마지막 하나는 남긴다
         talk = self.talk_of(machine, number, session)
         if talk:
             talk.stop()
             del self.talks[machine, talk.address, session[0], number, session[1]]
-        self.sessions_of(machine, number).remove(session)
+        order = list(tabs)
+        at = order.index(session)
+        del tabs[session]
+        self.save_tabs(machine, number)
+        near = list(tabs)[min(at, len(tabs) - 1)]
         for window in self.work_of(machine, number):
             if window.session == session:
-                window.close()
+                shown = {w.session for w in self.work_of(machine, number)}
+                if near in shown:
+                    window.close()
+                else:
+                    window.show(near)
 
     def add_job(self, machine, name):
         """그 PC에 작업 아바타를 하나 더 두고 작업 창을 연다."""

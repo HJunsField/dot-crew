@@ -89,6 +89,8 @@ def load_jobs(machine, path=None):
     try:
         for number, job in load(path or CONFIG).get("jobs", {}).get(machine, {}).items():
             jobs[int(number)] = {k: v for k, v in job.items() if k in ("name", "folder") and isinstance(v, str)}
+            if isinstance(job.get("tabs"), list):  # 세션 탭 [도구, 번호, 이름]
+                jobs[int(number)]["tabs"] = job["tabs"]
     except (ConfigError, AttributeError, ValueError):
         pass  # 손으로 고치다 틀렸으면 1번만
     return dict(sorted(jobs.items()))

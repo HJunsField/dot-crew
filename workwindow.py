@@ -1,6 +1,6 @@
 """작업 창: 아바타의 세션(Claude, Codex) 하나를 보여 준다. 지시를 쓰면 그 PC에서 하고 답이 여기 나온다.
 
-한 아바타에 세션을 여러 개 두고, 세션마다 창을 따로 띄워 나란히 볼 수 있다.
+한 아바타에 세션을 여러 개 두고 탭으로 오간다. 탭은 끌어서 자리를 바꾸고, 창 밖으로 끌어내면 따로 뜬다.
 """
 import tkinter as tk
 from tkinter import messagebox, simpledialog
@@ -22,7 +22,8 @@ class WorkWindow:
         self.job = config.load_jobs(machine).get(number, {})
         self.address = app.watchers[machine].address
         self.session, self.shown, self.round, self.confirmed = session, 0, 0, set()
-        self.drafts, self.modes, self.tabbed = {}, {}, None
+        self.drafts, self.modes = {}, {}
+        self.tab_widgets, self.dragged = {}, None
         self.root = tk.Toplevel(app.root, bg=PAPER, padx=8, pady=6)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.bind("<Escape>", lambda _: self.close())
@@ -33,12 +34,13 @@ class WorkWindow:
             style.button(top, "삭제", self.remove, size=8).pack(side="right", padx=4)
         style.button(top, "이름", self.rename, size=8).pack(side="right", padx=(0, 4) if number == 1 else 0)
         for tool in tasks.MODES:
-            style.button(top, f"+ {tool.capitalize()} 창", lambda tool=tool: app.add_session(machine, number, tool),
+            style.button(top, f"+ {tool.capitalize()}", lambda tool=tool: self.add_tab(tool),
                          size=8).pack(side="left", padx=(0, 4))
         self.tabs = self.row()  # 이 작업의 세션들
         line2 = self.row()
         style.button(line2, "새 대화", self.clear, size=8).pack(side="left")
-        self.close_session = style.button(line2, "이 세션 지우기", self.drop, size=8)
+        tk.Label(line2, text="탭: 두 번 누르면 이름 바꾸기 · 끌면 자리 바꾸기, 창 밖으로 끌면 따로 뜨기", bg=PAPER, fg=FAINT,
+                 font=(FONT, 7)).pack(side="right")
 
         line = self.row()
         tk.Label(line, text="폴더", bg=PAPER, fg=INK, font=(FONT, 9)).pack(side="left")
@@ -55,12 +57,12 @@ class WorkWindow:
 
         bottom = self.row(side="bottom")
         self.send_button = style.button(bottom, "보내기 (Ctrl+Enter)", self.send, primary=True)
-        self.send_button.pack(side="left")
+        self.send_button.pack(side="right")
         self.stop_button = style.button(bottom, "중지", self.stop)
-        self.stop_button.pack(side="left", padx=4)
+        self.stop_button.pack(side="right", padx=4)
         self.setup_button = style.button(bottom, "설치·로그인 (터미널)", self.setup)
         self.state = tk.Label(bottom, bg=PAPER, fg=FAINT, font=(FONT, 8))
-        self.state.pack(side="right")
+        self.state.pack(side="right", padx=4)
         self.input = tk.Text(self.root, height=4, width=10, font=(FONT, 10), wrap="word", undo=True)
         self.input.pack(side="bottom", fill="x", pady=(4, 0))
         self.input.bind("<Control-Return>", lambda _: self.send() or "break")
@@ -160,29 +162,106 @@ class WorkWindow:
             self.app.talks[key] = tasks.Talk(self.tool, self.address)
         return self.app.talks[key]
 
-    @staticmethod
-    def label(session):
-        return session[0].capitalize() + (f" {session[1]}" if session[1] > 1 else "")
+    def label(self, session):
+        return f"{self.app.tabs_of(self.machine, self.number)[session]} · {session[0].capitalize()}"
 
     def draw_tabs(self):
-        """세션 단추들. 허락을 기다리면 "!", 일하는 중이면 "…"를 붙인다."""
-        marks = []
-        for session in self.app.sessions_of(self.machine, self.number):
-            talk = self.app.talk_of(self.machine, self.number, session)
-            marks.append((session, " !" if talk and talk.asks else " …" if talk and talk.running else ""))
-        if (marks, self.session) == self.tabbed:
+        """세션 탭들. 허락을 기다리면 "!", 일하는 중이면 "…"를 붙인다.
+
+        탭 목록이 바뀔 때만 새로 만든다. 누를 때마다 새로 만들면 두 번 누르기와 끌기가 끊긴다.
+        """
+        if self.dragged:
             return
-        self.tabbed = marks, self.session
-        for old in self.tabs.winfo_children():
-            old.destroy()
-        for i, (session, mark) in enumerate(marks):
-            made = style.button(self.tabs, self.label(session) + mark, lambda s=session: self.pick(s), size=8)
-            made.config(bg=ACCENT if session == self.session else CODE)
-            made.grid(row=i // 5, column=i % 5, padx=(0, 2), pady=1, sticky="we")
-        if self.session[1] > 1:
-            self.close_session.pack(side="left", padx=4)
-        else:
-            self.close_session.pack_forget()
+        sessions_ = self.app.sessions_of(self.machine, self.number)
+        key = tuple(sessions_)
+        if key != tuple(self.tab_widgets):
+            for old in self.tabs.winfo_children():
+                old.destroy()
+            self.tab_widgets = {s: self.make_tab(s, i, len(sessions_) > 1) for i, s in enumerate(sessions_)}
+        for session, (frame, name, cross) in self.tab_widgets.items():
+            talk = self.app.talk_of(self.machine, self.number, session)
+            mark = " !" if talk and talk.asks else " …" if talk and talk.running else ""
+            color = ACCENT if session == self.session else CODE
+            text = self.label(session) + mark
+            if (name.cget("text"), name.cget("bg")) != (text, color):
+                name.config(text=text, bg=color)
+                for part in frame, cross:
+                    if part:
+                        part.config(bg=color)
+
+    def make_tab(self, session, at, closable):
+        frame = tk.Frame(self.tabs, bg=CODE, cursor="hand2")
+        frame.grid(row=at // 4, column=at % 4, padx=(0, 2), pady=1, sticky="we")
+        name = tk.Label(frame, bg=CODE, fg=INK, font=(FONT, 8), padx=5, pady=3)
+        name.pack(side="left")
+        name.bind("<ButtonPress-1>", lambda e: self.press(session, e))
+        name.bind("<B1-Motion>", self.drag)
+        name.bind("<ButtonRelease-1>", self.drop_tab)
+        name.bind("<Double-Button-1>", lambda _: self.rename_tab(session))
+        cross = None
+        if closable:
+            cross = tk.Label(frame, text="×", bg=CODE, fg=FAINT, font=(FONT, 10), padx=4)
+            cross.pack(side="right")
+            cross.bind("<Button-1>", lambda _: self.close_tab(session))
+        return frame, name, cross
+
+    def press(self, session, event):
+        self.pick(session)
+        self.dragged = session, event.x_root, event.y_root, False
+
+    def drag(self, event):
+        if not self.dragged:
+            return
+        session, x, y, moved = self.dragged
+        if moved or abs(event.x_root - x) + abs(event.y_root - y) > self.app.px(8):
+            self.dragged = session, x, y, True
+            self.tabs.config(cursor="fleur")
+
+    def drop_tab(self, event):
+        if not self.dragged:
+            return
+        session, _, _, moved = self.dragged
+        self.dragged = None
+        self.tabs.config(cursor="")
+        if moved:
+            self.put(session, event.x_root, event.y_root)
+
+    def put(self, session, x, y):
+        """끌던 탭을 (x, y)에 놓았다. 다른 탭 위면 자리를 바꾸고, 창 밖이면 따로 띄운다."""
+        for other, (frame, _, _) in self.tab_widgets.items():
+            left, top = frame.winfo_rootx(), frame.winfo_rooty()
+            if left <= x < left + frame.winfo_width() and top <= y < top + frame.winfo_height():
+                if other != session:
+                    self.app.swap_sessions(self.machine, self.number, session, other)
+                    self.draw_tabs()
+                return
+        left, top = self.root.winfo_rootx(), self.root.winfo_rooty()
+        if not (left <= x < left + self.root.winfo_width() and top <= y < top + self.root.winfo_height()):
+            others = [s for s in self.app.sessions_of(self.machine, self.number) if s != session]
+            if others and self.session == session:
+                self.show(others[0])
+            if others:
+                self.app.pop_out(self.machine, self.number, session)
+
+    def add_tab(self, tool):
+        self.show(self.app.add_session(self.machine, self.number, tool))
+
+    def rename_tab(self, session):
+        self.dragged = None
+        name = self.ask_name("이 세션의 이름", self.app.tabs_of(self.machine, self.number)[session])
+        if name:
+            self.app.rename_session(self.machine, self.number, session, name)
+            self.title()
+            self.draw_tabs()
+
+    def close_tab(self, session):
+        talk = self.app.talk_of(self.machine, self.number, session)
+        if (talk and talk.lines) and not messagebox.askyesno(
+                "dot-crew", f"{self.label(session)} 탭을 닫을까요? 대화가 사라지고 하던 일은 멈춰요.", parent=self.root):
+            return
+        self.app.remove_session(self.machine, self.number, session)
+        if self.root.winfo_exists():
+            self.draw_tabs()
 
     def pick(self, session):
         """이 창에서 그 세션을 본다. 다른 창에 떠 있으면 그 창을 앞으로."""
@@ -190,9 +269,12 @@ class WorkWindow:
             if window is not self and window.session == session:
                 style.raise_window(window.root)
                 return
-        self.show(session)
+        if session != self.session:
+            self.show(session)
 
     def show(self, session):
+        if session not in self.app.tabs_of(self.machine, self.number):
+            session = self.app.sessions_of(self.machine, self.number)[0]
         self.drafts[self.session] = self.input.get("1.0", "end-1c")
         self.session = session
         self.input.delete("1.0", "end")
@@ -201,11 +283,6 @@ class WorkWindow:
         self.about.config(text=tasks.MODES[self.tool][self.mode.get()][1])
         self.title()
         self.redraw()
-
-    def drop(self):
-        if messagebox.askyesno("dot-crew", f"{self.label(self.session)} 세션을 지울까요? 대화가 사라지고 하던 일은 멈춰요.",
-                               parent=self.root):
-            self.app.remove_session(self.machine, self.number, self.session)
 
     def pick_mode(self, mode):
         if mode == "명령까지" and self.tool not in self.confirmed:
