@@ -507,6 +507,8 @@ class NodeSettingsTest(unittest.TestCase):
             realwindow.open_node("me@a", "~/x; rm -rf y")
         command = terminal.call_args.args[0]
         self.assertEqual(command[:4], ["ssh", "-t", "--", "me@a"])
+        with mock.patch.object(realwindow, "_terminal", lambda made: made):  # 노드 Codex 로그인이 이 PC 브라우저에서 끝난다
+            self.assertEqual(realwindow.open_node("me@a", "~", "codex")[2:4], ["-L", "1455:127.0.0.1:1455"])
         words = shlex.split(command[4])
         self.assertEqual(words[2:], [realwindow.START, "dot-cat", "~/x; rm -rf y", "dot-x-rm--rf-y", "claude"])
 
@@ -722,6 +724,37 @@ class BundleTest(unittest.TestCase):
 
 class AppTest(unittest.TestCase):
     """본 창을 진짜로 띄운다. 세션 읽기와 알림은 막는다."""
+
+    def test_idle_terminal_session_does_not_look_like_a_second_pc(self):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import demo
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(config, "CONFIG", os.path.join(folder, "c.json")), \
+                mock.patch.object(config, "WINDOW", os.path.join(folder, "w.json")), \
+                mock.patch.object(sessions, "ask_here", lambda machine: []):
+            config.save(config.CONFIG, {})
+            app = demo.load_app().App({"vms": []})
+            try:
+                app.root.update()
+                tracker = app.trackers["내 PC"]
+
+                def cards():
+                    app.redraw()
+                    return [app.canvas.itemcget(i, "text") for i in app.canvas.find_all()
+                            if app.canvas.type(i) == "text" and app.canvas.itemcget(i, "text").startswith(("✎", "✕"))]
+                tracker.update([Session("내 PC", "1", "idle", "/home/guru", pid=5)])
+                self.assertEqual(cards(), ["✎ 작업 시키기"])  # 쉬는 세션은 PC 캐릭터에 합친다
+                app.open_work("내 PC")
+                window, = app.work
+                window.draw_terminals()
+                self.assertEqual(window.terms.winfo_children()[1].cget("text"), "guru · 쉬는 중")
+                tracker.update([Session("내 PC", "1", "busy", "/home/guru", pid=5)])
+                self.assertEqual(len(cards()), 2)  # 일하면 따로 보인다
+                tracker.fail(ProbeError("lost", "컴퓨터에 닿지 않아요"))
+                self.assertEqual(cards(), ["✎ 작업 시키기"])  # 못 읽은 까닭도 PC 캐릭터가 말한다
+                self.assertIn("컴퓨터에 닿지 않아요",
+                              [app.canvas.itemcget(i, "text") for i in app.canvas.find_all() if app.canvas.type(i) == "text"])
+            finally:
+                app.quit()
 
     def test_window_opens_with_an_avatar_for_each_job(self):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -602,8 +602,18 @@ class App:
                 who = self.jobs.get((name, number), {}).get("name", "")
                 self.toaster.show(f"{name} · {who}" if who else f"{name} 작업", "허락을 기다려요")
         self.names = sessions.folder_names(cats)  # 세션들의 이름. 아바타의 이름은 아래에서 더한다
-        mine = [sessions.Session(name, f"{PC}{number}", self.working.get((name, number), "idle"))
-                for name, number in self.jobs]
+        # PC 하나가 둘로 보이지 않게: 전할 것이 없는(쉬는) 터미널 세션은 PC 캐릭터에 합친다.
+        # 못 읽은 것(끊김·모름)은 PC의 일이라 PC 캐릭터가 말한다
+        broken_states = "lost", "unknown"
+        trouble = {s.machine: s for s in cats if s.state in broken_states}
+        cats = [s for s in cats if s.key and (s.state not in ("idle", *broken_states) or (s.machine, s.key) in self.marks)]
+        mine = []
+        for name, number in self.jobs:
+            state, broken = self.working.get((name, number)), trouble.get(name)
+            if state or not broken:
+                mine.append(sessions.Session(name, f"{PC}{number}", state or "idle"))
+            else:
+                mine.append(sessions.Session(name, f"{PC}{number}", broken.state, detail=broken.detail))
         for card, id in zip(mine, self.jobs):
             self.names[card.machine, card.key] = self.jobs[id].get("name") or (f"작업 {id[1]}" if id[1] > 1 else "")
         cats = mine + cats
@@ -635,7 +645,8 @@ class App:
             return self.canvas.create_text(x, y, text=text, fill=color, font=(FONT, size), anchor=anchor,
                                            justify="center", width=self.cell_w - self.px(8), tags=(tag, *tags))
         paint, big = BUBBLE.get(s.state), sessions.LABEL[s.state]
-        small = s.detail if s.state in (*BUBBLE, "idle", "unknown") else ""  # 끊긴 까닭은 누르면 보인다
+        shown = (*BUBBLE, "idle", "unknown", "lost") if s.key.startswith(PC) else (*BUBBLE, "idle", "unknown")
+        small = s.detail if s.state in shown else ""  # 끊긴 까닭은 누르면 보인다
         if s.key.startswith(PC):
             big = "시켜 주세요" if s.state == "idle" else sessions.LABEL[s.state]
         if id in self.marks:
@@ -678,6 +689,11 @@ class App:
         self.canvas.tag_lower(box, "say")
 
     # ---- 캐릭터를 누르면 ----
+
+    def terminals(self, machine):
+        """그 PC에서 켜 둔 터미널·앱 세션들. 쉬는 것은 화면에 캐릭터가 없어서 작업 창에서 연다."""
+        tracker = self.trackers.get(machine)
+        return [s for s in tracker.cats.values() if s.key] if tracker else []
 
     def open(self, s):
         """그 세션의 창을 연다. 이미 열려 있으면 앞으로 가져와 다시 읽는다."""

@@ -102,7 +102,10 @@ def open_node(address, folder, tool="claude"):
     folder = folder.strip() or "~"
     name = re.sub(r"[^0-9A-Za-z가-힣_-]+", "-", folder.rstrip("/").rpartition("/")[2]).strip("-") or "home"
     name = f"dot-{name}" if tool == "claude" else f"dot-{tool}-{name}"
-    return _terminal(["ssh", "-t", "--", address, shlex.join(["sh", "-c", START, "dot-cat", folder, name, tool])])
+    # Codex 로그인은 노드의 127.0.0.1:1455로 돌아온다. 브라우저는 이 PC에 있어서 그 문을 SSH로 이어 준다
+    forward = ["-L", "1455:127.0.0.1:1455"] if tool == "codex" else []
+    return _terminal(["ssh", "-t", *forward, "--", address,
+                      shlex.join(["sh", "-c", START, "dot-cat", folder, name, tool])])
 
 
 def _terminal(command, startup=None):

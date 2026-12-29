@@ -28,6 +28,7 @@ FINGERPRINT = "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
 GUIDE = [
     ("사용법", "", [
         ("캐릭터 하나가 세션 하나입니다. 누르면 답을 읽고, 글을 써서 Ctrl+Enter로 보냅니다.", None),
+        ("쉬는 터미널 세션은 PC 캐릭터에 합쳐집니다. 작업 창의 '켜 둔 터미널'에서 여세요.", None),
         ("[터미널에서 열기]: 그 세션의 터미널을 띄웁니다. 허락(y/n)을 누를 때 씁니다.", None),
         ("창은 가장자리를 끌어 키우고, 캐릭터는 Ctrl+휠로 키웁니다. Esc는 창 닫기.", None),
     ]),
@@ -88,6 +89,8 @@ GUIDE = [
         ("Claude Code를 깔고 한 번 켜서 로그인합니다.", "curl -fsSL https://claude.ai/install.sh | bash"),
         ("Claude Code가 이미 깔려 있으면: 켜기만", "claude"),
         ("Codex가 이미 깔려 있으면: 켜기만", "codex"),
+        ("Codex 로그인 뒤 127.0.0.1:1455에 연결할 수 없으면: 이 PC에서 이렇게 들어가 codex를 다시 켭니다. "
+         "([설치·로그인]으로 켜면 저절로 이어집니다.)", "ssh -L 1455:127.0.0.1:1455 {address}"),
         ("방화벽(ufw)을 쓰면 SSH를 허락합니다.", "sudo ufw allow ssh"),
         ("나오는 글이 [+]에 넣을 주소입니다.", ADDRESS_OF),
         ("지문을 적어 둡니다. 처음 연결할 때 견줍니다.", FINGERPRINT),
