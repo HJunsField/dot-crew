@@ -464,17 +464,19 @@ class WorkWindow:
         args = connect.resume_args(self.tool, session)
         try:
             if self.address:
-                realwindow.open_resume(self.address, folder, self.tool, args)
+                opened = realwindow.open_resume(self.address, folder, self.tool, args)
             elif not connect.found(self.tool):
                 messagebox.showinfo("dot-crew", f"{connect.NAMES[self.tool]}가 없어요. 먼저 [설치·로그인]을 누르세요.",
                                     parent=self.root)
                 self.setup_button.pack(side="left")
                 return
             else:
-                realwindow._terminal(connect.resume_command(self.tool, folder, session))
+                opened = realwindow._terminal(connect.resume_command(self.tool, folder, session))
         except OSError:
             messagebox.showerror("dot-crew", "터미널이나 ssh를 찾지 못해 열 수 없어요.", parent=self.root)
             return
+        if session:
+            talk.terminal = opened
         talk.lines.append(("info", "터미널에서 이어 열었어요. 거기서 나눈 말은 여기에 안 보이지만, 다음 지시는 이어져요." if session
                            else "터미널에서 지난 대화 목록을 열었어요. 거기 대화는 여기와 따로예요."))
         self.update()

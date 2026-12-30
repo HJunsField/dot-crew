@@ -512,6 +512,17 @@ class TaskTest(unittest.TestCase):
         self.assertTrue(codex.done)
 
 
+class OpenTerminalTest(unittest.TestCase):
+    def test_claude_copies_while_the_terminal_is_open(self):
+        for poll, tool, copied in (None, "claude", True), (0, "claude", False), (None, "codex", False):
+            talk = tasks.Talk(tool)
+            talk.session, talk.folder, talk.terminal = "abc-1", "~", mock.Mock(poll=lambda: poll)
+            with mock.patch.object(tasks.threading, "Thread") as thread:
+                talk.send("해 줘", "~", "읽기만")
+            self.assertEqual(thread.call_args.kwargs["args"][-1], copied, (poll, tool))
+            self.assertEqual(any("복사" in text for _, text in talk.lines), copied)
+
+
 class CodexBusyTest(unittest.TestCase):
     def test_a_held_conversation_is_copied_and_continued(self):
         driver = tasks.Codex("읽기만", "abc-1", "해 줘", "")

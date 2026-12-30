@@ -210,6 +210,7 @@ class Talk:
         self.session = self.folder = ""
         self.started = set()  # 이 대화창이 만든 세션 번호들. 터미널 세션으로 또 세지 않는다
         self.process = None
+        self.terminal = None  # [터미널]로 연 창의 프로세스
         self.running = self.stopping = self.missing = False
         self.round = 0      # [새 대화]를 누를 때마다 는다
         self.asks = []      # 허락을 기다리는 것 (물음, 답 만들기). 맨 앞의 것을 창이 보여 준다
@@ -217,6 +218,7 @@ class Talk:
 
     def clear(self):
         self.lines, self.asks, self.session, self.round = [], [], "", self.round + 1
+        self.terminal = None
 
     def send(self, prompt, folder, mode):
         """지시 하나를 시작한다. 이미 도는 중이면 False."""
@@ -228,8 +230,13 @@ class Talk:
             self.lines.append(("info", "폴더가 바뀌어 새 대화로 시작해요."))
         self.folder = folder
         self.lines.append(("me", prompt.strip()))
+        # claude는 막지 않고 둘 다 받아 적어서, 터미널과 함께 쓰면 한쪽 말이 조용히 빠진다. 열려 있으면 갈라 받는다
+        fork = bool(self.tool == "claude" and self.session and self.terminal and self.terminal.poll() is None)
+        if fork:
+            self.lines.append(("info", "이 대화를 터미널이 열어 두고 있어, 내용을 그대로 복사해 이어 가요."))
+            self.terminal = None  # 이제 다른 대화라 다시 가를 일이 없다
         self.running, self.stopping, self.missing = True, False, False
-        threading.Thread(target=self._run, args=(prompt.strip(), folder, mode), daemon=True).start()
+        threading.Thread(target=self._run, args=(prompt.strip(), folder, mode, fork), daemon=True).start()
         return True
 
     def answer(self, yes):
@@ -277,14 +284,14 @@ class Talk:
             options["start_new_session"] = True  # [중지]가 도구가 켠 명령까지 끝내게
         return subprocess.Popen([*base, *args], cwd=where, **options)
 
-    def _run(self, prompt, folder, mode):
+    def _run(self, prompt, folder, mode, fork=False):
         other, failed, code, finished = [], False, 1, False
         mine = self.round
         # 노드의 폴더는 스크립트가 들어가서 켜므로 codex에 따로 알리지 않는다
         driver = DRIVERS[self.tool](mode, self.session, prompt,
                                     "" if self.address else os.path.abspath(os.path.expanduser(folder)))
         try:
-            self.process = process = self._start(driver.args, folder)
+            self.process = process = self._start(driver.args + (["--fork-session"] if fork else []), folder)
             driver.start()
             self._write(driver.send)
             driver.send = []
