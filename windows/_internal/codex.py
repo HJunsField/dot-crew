@@ -12,7 +12,6 @@ import base64
 import glob
 import json
 import os
-import re
 import shutil
 import struct
 import subprocess
@@ -63,27 +62,6 @@ def command():
     if node and node.lower().endswith(".exe") and os.path.isfile(script):
         return [node, script]
     return None
-
-
-def queue_text(talk, text):
-    """그 대화에 글을 맡긴다. 성공하면 "", 못 했으면 sender.WHY_NOT의 이름.
-
-    글은 셸을 거치지 않고 인자 하나로 간다. 성공은 "맡겼다"는 뜻이다.
-    """
-    start = command()
-    if not start:
-        return "no-codex"
-    if len(text.encode("utf-8")) > LONGEST:
-        return "too-long"  # 명령줄에 담을 수 있는 길이가 있다
-    try:
-        done = subprocess.run(start + ["queue", "--thread", _plain(talk), "--message=" + text],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              timeout=LIMIT, creationflags=NO_WINDOW)
-    except subprocess.TimeoutExpired:
-        return "no-answer"
-    except OSError:
-        return "no-codex"
-    return "" if done.returncode == 0 else "queue-failed"
 
 
 def _plain(talk):
@@ -266,45 +244,19 @@ def snapshot():
     return found
 
 
-def answers_of(talk):
-    """([(답, 시각 글)], 마지막 턴에 아직 답이 없는가). 읽지 못하면 LookupError."""
-    mine = []
-    for path in _files():
-        try:
-            head = _head(path)
-            if head and head[0] == _plain(talk):
-                mine.append((os.path.getmtime(path), path))
-        except OSError:
-            continue
-    if not mine:
-        raise LookupError("Codex 기록 파일이 없어요")
-    path = max(mine)[1]
-    with open(path, "rb") as f:
-        f.seek(max(0, os.path.getsize(path) - TAIL))
-        data = f.read()
-    done, unanswered = [], False
-    for state, when, event in _events(data):
-        text = event.get("last_agent_message")
-        unanswered = True
-        if state in ("done", "failed") and isinstance(text, str) and text:
-            done.append((text, when))
-            unanswered = False
-    return done, unanswered
-
-
 # ---- 창에서 부르는 것 ----
 
-# 노드에서 이 파일을 돌린다. $1 = 이 파일의 글, $2 = 할 일, $3 = 세션 번호
+# 노드에서 이 파일을 돌린다. $1 = 이 파일의 글
 REMOTE = ('PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"; export PYTHONIOENCODING=utf-8; '
           '[ -d "${CODEX_HOME:-$HOME/.codex}/sessions" ] || { echo "{}"; exit 0; }; '
-          'exec python3 -c "$1" "$2" "$3"')
+          'exec python3 -c "$1"')
 
 
-def _on(node, verb, talk="", data=b""):
-    """노드에 시키고 답(dict)을 받는다. 접속을 못 하면 ProbeError, 답이 이상하면 ValueError."""
+def _on(node):
+    """노드에 물어 답(dict)을 받는다. 접속을 못 하면 ProbeError, 답이 이상하면 ValueError."""
     with open(os.path.splitext(os.path.abspath(__file__))[0] + ".py", encoding="utf-8") as f:
         source = f.read()
-    reply = json.loads(node.run(REMOTE, source, verb, _plain(talk), data=data))
+    reply = json.loads(node.run(REMOTE, source))
     if not isinstance(reply, dict):
         raise ValueError("모르는 답")
     return reply
@@ -314,59 +266,15 @@ def look(machine, node=None):
     """최근에 움직인 Codex 세션들 (sessions.Session). node가 None이면 이 PC."""
     import sessions
 
-    rows = snapshot() if node is None else _on(node, "look").get("sessions", [])
+    rows = snapshot() if node is None else _on(node).get("sessions", [])
     return [sessions.Session(machine, MARK + r["id"], r["state"], r["cwd"], detail=r["detail"], turn=tuple(r["turn"]),
                              block="codex" if r["live"] else "codex-solo", talk=MARK + r["id"]) for r in rows]
 
 
-def read(talk, node=None):
-    """끝난 답들. 사용자가 캐릭터를 누를 때만 부른다."""
-    from datetime import datetime
-
-    import answers
-
-    try:
-        if node is None:
-            done, unanswered = answers_of(talk)
-        else:
-            reply = _on(node, "read", talk)
-            if "answers" not in reply:
-                raise LookupError(reply.get("error") or "Codex 기록 파일이 없어요")
-            done, unanswered = reply["answers"], reply["unanswered"]
-        reading = answers.Reading(now=time.time())
-        reading.unanswered = unanswered
-        reading.answers = [(text, datetime.strptime(when.replace("Z", "+0000").replace("+00:00", "+0000"),
-                                                    "%Y-%m-%dT%H:%M:%S.%f%z").timestamp()) for text, when in done]
-    except LookupError as error:
-        raise answers.Unreadable(str(error))
-    except ValueError:
-        raise answers.Unreadable("모르는 모양의 기록이에요")
-    return reading
-
-
-def queue(talk, text, node=None):
-    if node is None:
-        return queue_text(talk, text)
-    try:
-        return _on(node, "queue", talk, data=text.encode("utf-8")).get("why", "no-codex")
-    except ValueError:
-        return "no-answer"
-
-
-def _main(verb, talk):
+def _main():
     """노드에서. 답은 JSON 한 덩어리다."""
-    if verb == "look":
-        reply = {"sessions": snapshot()}
-    elif verb == "read":
-        try:
-            done, unanswered = answers_of(talk)
-            reply = {"answers": done, "unanswered": unanswered}
-        except (LookupError, OSError) as error:
-            reply = {"error": str(error)}
-    else:
-        reply = {"why": queue_text(talk, sys.stdin.buffer.read().decode("utf-8", "replace"))}
-    sys.stdout.write(json.dumps(reply))
+    sys.stdout.write(json.dumps({"sessions": snapshot()}))
 
 
 if __name__ == "__main__":
-    _main(sys.argv[1], sys.argv[2])
+    _main()

@@ -40,7 +40,7 @@ class Session:
     name: str = ""
     detail: str = ""   # 무엇을 기다리는지, 왜 모르는지
     turn: tuple = ()   # 훅이 적은 (상태, 시각). 훅이 없으면 ()
-    block: str = ""    # 글을 넣을 수 없는 까닭 (sender.WHY_NOT의 이름). 없으면 ""
+    block: str = ""    # 어떤 세션인지: background, app, codex, codex-solo, no-tmux. 보통은 ""
     talk: str = ""     # 세션 번호. /clear를 하면 바뀐다
 
 

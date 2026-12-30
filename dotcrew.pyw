@@ -15,11 +15,9 @@ import codex
 import config
 import connect
 import realwindow
-import sender
 import sessions
 import sprites
 import style
-from catwindow import CatWindow, NodeWindow
 from helpwindow import HelpWindow
 import tasks
 from workwindow import WorkWindow
@@ -29,14 +27,12 @@ from toast import Toaster
 TICK = 600                       # 밀리초. 그림 두 장을 번갈아 보이는 간격
 PAPER, INK, FAINT = "#f6f1e7", "#3b3038", "#8a7f86"
 BUBBLE = {"waiting": "#ffd166", "done": "#b7e4c7", "stopped": "#f4b6b0"}  # 말풍선을 띄우는 상태와 색
-GOOD, BAD = BUBBLE["done"], BUBBLE["stopped"]
 FONT = "Malgun Gothic"
 EVERY = 2                        # 초. 상태를 읽는 간격
 REST = 10                        # 초. 계속 닿지 않는 컴퓨터를 두드리는 간격
 SETUP_WAIT = 180                 # 초. 새 노드에 열쇠를 넣는 것을 기다리는 시간
 PC = "@pc"  # 세션이 아니라 PC를 나타내는 캐릭터의 key
 DOTS = (1, 2, 3)                 # 고를 수 있는 캐릭터 크기
-SEND_WAIT = 12                   # 초. 보낸 뒤 일하기 시작하는 것을 이만큼 기다려 본다
 
 
 class Watcher(threading.Thread):
@@ -106,10 +102,6 @@ class App:
         self.cell_w = self.cell_width()
         self.sheet = tk.PhotoImage(master=self.root, file=sprites.SHEET)
         self.images, self.frame, self.layout, self.names = {}, 0, None, {}
-        self.windows = {}      # (컴퓨터, key) -> 열린 CatWindow
-        self.drafts = {}       # (컴퓨터, key) -> 쓰다 만 글. 메모리에만 둔다
-        self.sending = {}      # (컴퓨터, key) -> 보내는 중인 글. 확인하는 동안은 (보내기 전 worked, 그만 볼 때, 글)
-        self.marks = {}        # (컴퓨터, key) -> 캐릭터가 잠깐 할 말: (색, 큰 말, 작은 말, 그만할 때)
 
         local = settings.get("local", {})
         self.results = queue.Queue()   # 일꾼 스레드 -> 화면: 읽은 상태
@@ -369,11 +361,6 @@ class App:
             window.close()
         for key in [k for k in self.panes if k[0] == name]:
             del self.panes[key]
-        for id in [id for id in self.windows if id[0] == name]:
-            self.windows[id].close()
-        for kept in self.sending, self.marks, self.drafts:
-            for id in [id for id in kept if id[0] == name]:
-                del kept[id]
         self.redraw()
 
     def nudge(self):
@@ -513,18 +500,11 @@ class App:
                 before = self.trackers[name].cats
                 self.trackers[name].fail(sessions.ProbeError("unknown", "소식이 끊겼어요"))
                 changed |= self.trackers[name].cats != before
-        self.check_sent(now)
-        for id, mark in list(self.marks.items()):
-            if now > mark[3]:
-                del self.marks[id]
-                changed = True
         if changed or self.layout is None or self.working != self.working_now():
             self.redraw()
         self.frame ^= 1
         for item, state, role in self.layout:
             self.canvas.itemconfig(item, image=self.image(state, self.frame, role))
-        for window in list(self.windows.values()):
-            window.refresh()
         self.remember()
 
     def notify(self, news):
@@ -536,72 +516,6 @@ class App:
                               sessions.LABEL[s.state] + (f" {s.detail}" if s.detail else ""))
 
     # ---- 글 넣기 ----
-
-    def is_sending(self, id):
-        return id in self.sending
-
-    def failed(self, id):
-        return id in self.marks and self.marks[id][0] == BAD
-
-    def deliver(self, s, words):
-        id = s.machine, s.key
-        self.sending[id], before = words, self.trackers[s.machine].worked[s.key]
-        self.say(id, PAPER, "넣는 중…", "", 60)
-        node = self.watchers[s.machine].node
-
-        def work():  # 일꾼 스레드. tkinter는 화면 스레드에서만 만져야 하므로 결과는 큐로 넘긴다
-            try:
-                why = sender.send(node, s.pid, words, s.talk)
-            except Exception:  # 여기서 스레드가 죽으면 "넣는 중…"에 영영 멈춘다
-                why = "no-answer"
-            self.calls.put(lambda: self.delivered(id, why, words, before))
-        threading.Thread(target=work, daemon=True).start()
-
-    def delivered(self, id, why, words, before):
-        if id[0] not in self.watchers:
-            return  # 넣는 사이에 지운 노드
-        if why:
-            self.give_up(id, why, words)
-        else:
-            self.sending[id] = before, time.monotonic() + SEND_WAIT, words
-            self.watchers[id[0]].wake.set()
-
-    def check_sent(self, now):
-        """보낸 세션이 정말 일하기 시작했는지 본다. 봤을 때만 "들어갔어요"라고 한다."""
-        for id, waiting in list(self.sending.items()):
-            if isinstance(waiting, str):
-                continue
-            before, until, words = waiting
-            if self.trackers[id[0]].worked[id[1]] > before:
-                del self.sending[id]
-                self.say(id, GOOD, "들어갔어요!", "", 6)
-                if self.drafts.get(id) == words:  # 보내는 동안 새로 쓰고 창을 닫았으면 그 글은 남긴다
-                    del self.drafts[id]
-                if id in self.windows:
-                    self.windows[id].sent(words)
-                    self.windows[id].note.config(text="들어갔어요. 일하기 시작했어요.")
-            elif now > until:
-                s = self.trackers[id[0]].cats.get(id[1])
-                why = "no-answer" if s is None or s.state in ("lost", "unknown") else "no-start"
-                self.give_up(id, "codex-queued" if s is not None and s.block.startswith("codex") else why, words)
-            else:
-                self.watchers[id[0]].wake.set()  # 확인하는 동안만 자주 읽는다
-
-    def give_up(self, id, why, words):
-        """못 넣었다. 글은 칸에 남기고 까닭을 알린다."""
-        self.sending.pop(id, None)
-        short, how = sender.WHY_NOT[why]
-        self.say(id, BAD, "못 넣었어요", short, 600)
-        if id in self.windows:
-            self.windows[id].note.config(text=f"못 넣었어요 — {short}. {how}")
-        else:
-            newer = self.drafts.get(id, "")
-            self.drafts[id] = words if newer in ("", words) else f"{words}\n\n{newer}"
-            self.toaster.show(f"{id[0]} · 못 넣었어요", f"{short}. {how}")
-
-    def say(self, id, color, big, small, seconds):
-        self.marks[id] = color, big, small, time.monotonic() + seconds
-        self.redraw()
 
     # ---- 그리기 ----
 
@@ -675,14 +589,9 @@ class App:
             return self.canvas.create_text(x, y, text=text, fill=color, font=(FONT, size), anchor=anchor,
                                            justify="center", width=self.cell_w - self.px(8), tags=(tag, *tags))
         paint, big = BUBBLE.get(s.state), sessions.LABEL[s.state]
-        shown = (*BUBBLE, "idle", "unknown", "lost") if s.key.startswith(PC) else (*BUBBLE, "idle", "unknown")
-        small = s.detail if s.state in shown else ""  # 끊긴 까닭은 누르면 보인다
-        if s.key.startswith(PC):
-            big = "시켜 주세요" if s.state == "idle" else sessions.LABEL[s.state]
-        if s.key == f"{PC}1":
-            id = next((key for key in self.marks if key[0] == s.machine), id)
-        if id in self.marks:
-            paint, big, small, _ = self.marks[id]
+        small = s.detail if s.state in (*BUBBLE, "idle", "unknown", "lost") else ""
+        if s.state == "idle":
+            big = "시켜 주세요"
         y, color = -self.px(9), INK if paint else FAINT
         if small:
             y = self.canvas.bbox(write(y, small, color, 7, "s", ("say",)))[1]
@@ -691,22 +600,17 @@ class App:
             self.bubble(paint, tag)
         self.canvas.dtag("say")
 
+        number = int(s.key[len(PC):])
         role = sprites.role_for(s.machine, s.cwd)
-        if s.key.startswith(PC) and s.key != f"{PC}1":  # 같은 PC의 아바타끼리 옷이 다르게
-            number = int(s.key[len(PC):])
+        if number != 1:  # 같은 PC의 아바타끼리 옷이 다르게
             roles = list(sprites.ROLES)
             role = roles[(roles.index(sprites.role_for(s.machine, "")) + number - 1) % len(roles)]
-        if s.key.startswith(PC):  # 골라 둔 모습이 있으면 그것
-            chosen = self.jobs.get((s.machine, int(s.key[len(PC):])), {}).get("role")
-            role = chosen if chosen in sprites.ROLES else role
+        chosen = self.jobs.get((s.machine, number), {}).get("role")  # 골라 둔 모습이 있으면 그것
+        role = chosen if chosen in sprites.ROLES else role
         item = self.canvas.create_image(x, 0, anchor="n", image=self.image(s.state, 0, role), tags=tag)
         self.layout.append((item, s.state, role))
         y = sprites.HEIGHT * self.dot + self.px(1)
-        why = sender.why_not(s)
-        can = f"✕ {sender.WHY_NOT[why][0]}" if why else "✎ 글 넣기"
-        if s.key.startswith(PC):
-            can = "✎ 작업 시키기"
-        for text, color, size in (s.machine, FAINT, 9), (self.names[id], INK, 9), (can, FAINT, 7):
+        for text, color, size in (s.machine, FAINT, 9), (self.names[id], INK, 9), ("✎ 작업 시키기", FAINT, 7):
             if text:
                 y = self.canvas.bbox(write(y, text, color, size))[3]
         self.canvas.tag_bind(tag, "<Button-1>", lambda _: self.open(s))
@@ -728,24 +632,8 @@ class App:
         return [s for s in tracker.cats.values() if s.key] if tracker else []
 
     def open(self, s):
-        """그 세션의 창을 연다. 이미 열려 있으면 앞으로 가져와 다시 읽는다."""
-        if s.key.startswith(PC):
-            self.open_work(s.machine, int(s.key[len(PC):]))
-            return
-        id = s.machine, s.key
-        if self.failed(id):
-            del self.marks[id]
-        if id in self.windows:
-            style.raise_window(self.windows[id].root)
-            self.windows[id].load()
-        else:
-            # key가 ""인 캐릭터는 세션이 아니라 "못 읽었다"는 자리다. 답 칸 대신 연결 단추를 보여 준다
-            self.windows[id] = (CatWindow if s.key else NodeWindow)(self, s)
-        self.redraw()
-
-    def seen(self, id):
-        self.trackers[id[0]].seen(id[1])
-        self.redraw()
+        """캐릭터를 누르면 그 아바타의 작업 창."""
+        self.open_work(s.machine, int(s.key[len(PC):]))
 
 
 class NodeForm:

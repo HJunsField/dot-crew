@@ -29,7 +29,7 @@
 | Windows | 10(1809 이상) 또는 11 | 항상 |
 | Python | 3.10 이상, tkinter 포함 | 항상 |
 | Git | 아무 버전 | 내려받기(ZIP으로 받으면 없어도 됨), 이 PC에 훅 넣기 |
-| Claude Code | 2.1.247 이상 | 세션 보기와 글 넣기 |
+| Claude Code | 2.1.247 이상 | 작업 시키기와 세션 상태 보기 |
 
 먼저 있는지 확인합니다.
 
@@ -225,9 +225,9 @@ notepad config.json
 
 `every`는 상태를 읽는 간격(초)입니다. 안 적으면 2초이고 1에서 45까지 됩니다. `config.json`은 git에 올라가지 않습니다.
 
-### 6-3. 노드에서 직접 켠 세션은 tmux 안에서
+### 6-3. 노드에서 직접 켤 때는 tmux 안에서 (선택)
 
-작업 창으로 시키는 것은 tmux가 필요 없습니다. 노드의 터미널에서 직접 켠 세션에 창에서 글을 넣으려면 노드의 Claude Code를 tmux 안에서 켜야 합니다.
+작업 창으로 시키는 데는 tmux가 필요 없습니다. 노드의 터미널에서 Claude Code를 직접 켠다면, tmux 안에서 켜야 터미널을 닫아도 계속 돕니다.
 
 ```bash
 tmux new -s work
@@ -264,14 +264,13 @@ cd ~/dot-crew && python3 shortcut.py
 ```
 
 - 마지막 명령은 앱 목록에 dot-crew를 만듭니다. 바로 켜려면 `python3 dotcrew.pyw`입니다.
-- 이 PC의 세션에 글을 넣으려면 tmux 안에서 `claude`를 켭니다.
-- [터미널에서 열기]는 tmux 안의 세션만 새 터미널로 엽니다.
+- 작업 창의 **[터미널]** 은 그 탭의 대화를 새 터미널에서 이어 엽니다.
 - 노드 연결은 6단계와 같습니다.
 - 업데이트: `cd ~/dot-crew && git pull`
 
 ## Windows 노드 (WSL)
 
-Windows 자체는 노드가 될 수 없습니다(노드는 `sh`와 tmux가 필요합니다). 그 컴퓨터의 WSL(Ubuntu)을 노드로 씁니다.
+Windows 자체는 노드가 될 수 없습니다(노드는 `sh`가 필요합니다). 그 컴퓨터의 WSL(Ubuntu)을 노드로 씁니다.
 바깥에서 닿게 하는 mirrored 모드는 Windows 11 22H2 이상에서 됩니다.
 ([네트워크](https://learn.microsoft.com/windows/wsl/networking) · [systemd](https://learn.microsoft.com/windows/wsl/systemd))
 
@@ -328,5 +327,4 @@ python dotcrew.pyw
 | `처음 보는 컴퓨터거나 지문이 바뀌었어요` | 6-2. 노드를 다시 만든 것이 맞다면 `ssh-keygen -R 192.168.0.10` 뒤에 다시 |
 | `SSH 열쇠가 맞지 않아요` | 6-2의 [+]를 다시. 열쇠에 암호를 걸었는지 확인 |
 | `컴퓨터에 닿지 않아요` | 노드가 켜져 있는지, `ping 192.168.0.10`, 주소가 바뀌지 않았는지 확인 |
-| `tmux 밖이에요` | 그 세션에서 `/exit` 뒤, tmux 안에서 `claude --continue` |
-| `시작을 못 봤어요` | Claude Code를 2.1.247 이상으로 업데이트 (`claude update`) |
+| 노드 캐릭터가 `모름` | 노드에 Claude Code가 2.1.247 이상으로 깔려 있는지 확인 (`claude update`) |

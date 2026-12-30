@@ -9,15 +9,11 @@ import tempfile
 import time
 import tkinter as tk
 import unittest
-import realwindow
-import connect
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
-import answers  # noqa: E402
 import appsessions  # noqa: E402
-import catwindow  # noqa: E402
 import codex  # noqa: E402
 import config  # noqa: E402
 import connect  # noqa: E402
@@ -28,7 +24,6 @@ import helpwindow  # noqa: E402
 import hooks  # noqa: E402
 import realwindow  # noqa: E402
 import remote  # noqa: E402
-import sender  # noqa: E402
 import sessions  # noqa: E402
 import setup_node  # noqa: E402
 import sprites  # noqa: E402
@@ -304,98 +299,6 @@ class NodeTest(unittest.TestCase):
             self.addCleanup(remote.CONNECT.update, known_hosts=old)
             remote.CONNECT["known_hosts"] = known
             self.assertEqual(self.refused(self.node("ok")), "lost")
-
-    def test_send_never_claims_success(self):
-        self.quick()
-        for kind, why in dict(ok="", down="lost", nokey="lost", noanswer="no-answer").items():
-            with self.subTest(kind):
-                self.assertEqual(sender.send(self.node(kind), 1, "안녕"), why)
-
-
-class SendTest(unittest.TestCase):
-    def test_clean(self):
-        self.assertEqual(sender.clean(" 안녕\r\n\x1b[201~캐릭터\x00🐱\x9b\t끝 "), "안녕\n[201~캐릭터🐱\t끝")
-
-    def test_only_numbers_reach_the_command_line(self):
-        with self.assertRaises(ValueError):
-            sender.send(None, "1; rm -rf /", "x")
-
-    def test_why_not_is_known_before_clicking(self):
-        self.assertEqual([sender.why_not(cat(s)) for s in ("idle", "done", "busy", "waiting", "unknown", "lost")],
-                         ["", "", "busy", "waiting", "unknown", "lost"])
-        self.assertEqual(sender.why_not(cat("idle", pid=0)), "ended")
-        self.assertEqual(sender.why_not(Session("vm", "1", "idle", "/a", 1, block="no-tmux")), "no-tmux")
-
-
-class AnswerTest(unittest.TestCase):
-    @staticmethod
-    def line(kind, *blocks, id="m1", stop="end_turn", when="2026-12-28T10:00:00.000Z", **more):
-        return json.dumps(dict(type=kind, timestamp=when, message=dict(
-            id=id, role=kind, content=list(blocks), stop_reason=stop), **more), ensure_ascii=False)
-
-    def text(self, words, **more):
-        return self.line("assistant", {"type": "text", "text": words}, **more)
-
-    def test_last_finished_answer(self):
-        user = self.line("user", {"type": "text", "text": "물음"})
-        found = answers.parse([user, self.text("앞"), user, self.text("도구를 쓰기 전 말", id="m2", stop="tool_use"),
-                               self.text("한 답이", id="m3"), self.text("두 줄로", id="m3"),
-                               self.text("하위 에이전트", id="m4", isSidechain=True)])
-        self.assertEqual([a[0] for a in found.answers], ["앞", "한 답이\n\n두 줄로"])
-        self.assertFalse(found.unanswered)
-
-    def test_new_prompt_without_answer_is_noticed(self):
-        found = answers.parse([self.text("앞"), self.line("user", {"type": "text", "text": "새 물음"})])
-        self.assertTrue(found.unanswered)
-
-    def test_answer_before_unfinished_work_is_old(self):
-        """훅이 시킨 일은 user 줄이 isMeta라서 건너뛴다. 그래도 그 뒤에 더 일했으면 앞의 답이다."""
-        asks = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}
-        found = answers.parse([self.text("앞"), self.line("user", {"type": "text", "text": "훅"}, isMeta=True),
-                               self.line("assistant", asks, id="m2", stop="tool_use")], {"t1"})
-        self.assertTrue(found.unanswered)
-
-    def test_cut_off_reading_is_not_shown(self):
-        """접속이 도중에 끊겨 앞부분만 왔는데 그것을 마지막 답이라고 하면 안 된다."""
-        class Cut:
-            said = f"어서 오세요\n=== dot-cat\n1700000000.5\n\n{self.text('답')}\n"
-
-            def run(self, *_):
-                return self.said
-        with self.assertRaises(answers.Unreadable):
-            answers.read("s1", Cut())
-        Cut.said += "=== end\n"
-        self.assertEqual(answers.read("s1", Cut()).answers[0][0], "답")
-
-    def test_shown_text_equals_source(self):
-        """화면의 글을 골라 복사해도 원문과 같아야 한다. 맞추려고 넣은 빈칸은 글자가 아니다."""
-        root = tk.Tk()
-        self.addCleanup(root.destroy)
-        root.withdraw()
-        view = catwindow.AnswerView(tk.Frame(root), None, 1)
-        for source in (fake_node.SAMPLE, "", "\n\n끝\n", "| a | b |\n| - | - |\n| x | C:\\\n| 한글 \\| 🐱 | 👩‍💻 |",
-                       "```\n닫히지 않은 블록\t탭", "~~~\n┌─┐\n│냥│\n~~~\n1. 가\n   ```sh\n   ls\n   ```"):
-            with self.subTest(source[:20]):
-                view.fill(source)
-                self.assertEqual(view.text.get("1.0", "end-1c"), source)
-        view.fill(fake_node.SAMPLE)
-        root.update_idletasks()
-        view.text.destroy()
-        view.forget()  # 창을 닫을 때처럼. 빈 그림이 남으면 여닫을 때마다 쌓인다
-        self.assertFalse([name for name in root.image_names() if name.startswith("pyimage")])
-
-    def test_pending_question(self):
-        asks = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "rm x"}}
-        lines = [self.line("assistant", asks, stop="tool_use")]
-        self.assertEqual(answers.parse(lines).question, "Bash: rm x")
-        self.assertEqual(answers.parse(lines, {"t1"}).question, "")
-
-    def test_unknown_shape_is_not_guessed(self):
-        good = self.text("답")
-        self.assertEqual(len(answers.parse([good[9:], good]).answers), 1)  # 앞이 잘린 첫 줄
-        for bad in good[:-5], good.replace('"content"', '"parts"'), good.replace("2026-", "이천-"), "[1]":
-            with self.subTest(bad[-30:]), self.assertRaises(answers.Unreadable):
-                answers.parse([good, bad])
 
 
 class ConfigTest(unittest.TestCase):
@@ -723,8 +626,8 @@ class BundleTest(unittest.TestCase):
         import bundle
         with mock.patch.object(bundle, "FROZEN", True), tempfile.TemporaryDirectory() as home, \
                 mock.patch.dict(os.environ, {"LOCALAPPDATA": home, "HOME": home, "USERPROFILE": home}):
-            self.assertEqual(bundle.helper("win_send", "7")[1:], ["win_send", "7"])
-            self.assertTrue(bundle.helper("win_send", "7")[0].endswith(bundle.TOOL))
+            self.assertEqual(bundle.helper("shortcut", "7")[1:], ["shortcut", "7"])
+            self.assertTrue(bundle.helper("shortcut", "7")[0].endswith(bundle.TOOL))
             self.assertTrue(bundle.data_dir().startswith(home) and os.path.isdir(bundle.data_dir()))
         self.assertTrue(bundle.helper("setup_node", "a@b")[1].endswith("setup_node.py"))
 
@@ -899,7 +802,6 @@ class AppSessionTest(unittest.TestCase):
                                                            "stop_reason": "end_turn", "id": "m"}))
         news = tracker.update(appsessions.look("pc", set(), True))
         self.assertEqual([s.state for s in news], ["done"])
-        self.assertEqual(sender.why_not(tracker.cats["app:abc"]), "app")
 
     def test_what_is_left_out(self):
         for talk, where in ("t", "cli"), ("s", "sdk-cli"), ("a", "claude-desktop"):
@@ -910,38 +812,6 @@ class AppSessionTest(unittest.TestCase):
         self.assertEqual(talks({"a"}, True), [])
 
 
-class CodexSendTest(unittest.TestCase):
-    def run_send(self, text, code=0, found=("codex",)):
-        with mock.patch.object(codex, "command", lambda: found and list(found)), \
-                mock.patch.object(codex.subprocess, "run", return_value=mock.Mock(returncode=code)) as run:
-            return sender.send(None, 0, text, "codex:abc"), run
-
-    def test_text_goes_as_one_argument_without_a_shell(self):
-        why, run = self.run_send('-x "q" & del *\n$HOME')
-        self.assertEqual(why, "")
-        self.assertEqual(run.call_args.args[0], ["codex", "queue", "--thread", "abc", '--message=-x "q" & del *\n$HOME'])
-        self.assertNotIn("shell", run.call_args.kwargs)
-
-    def test_failures(self):
-        self.assertEqual(self.run_send("a", code=1)[0], "queue-failed")
-        self.assertEqual(self.run_send("a", found=None)[0], "no-codex")
-        why, run = self.run_send("가" * 20000)
-        self.assertEqual((why, run.called), ("too-long", False))
-        for why in "queue-failed", "no-codex", "too-long", "codex-queued":
-            self.assertIn(why, sender.WHY_NOT)
-
-    def test_windows_npm_shim_is_not_run_through_cmd(self):
-        with tempfile.TemporaryDirectory() as folder:
-            script = os.path.join(folder, "node_modules", "@openai", "codex", "bin", "codex.js")
-            os.makedirs(os.path.dirname(script))
-            open(script, "w").close()
-            paths = {"codex": os.path.join(folder, "codex.CMD"), "node": os.path.join(folder, "node.exe")}
-            with mock.patch.object(codex.shutil, "which", lambda name, path=None: paths.get(name)):
-                self.assertEqual(codex.command(), [paths["node"], script])
-                os.remove(script)
-                self.assertIsNone(codex.command())
-
-
 class CodexNodeTest(unittest.TestCase):
     """노드에 보내는 것과 같은 방법(python3 -c)으로 이 파일을 돌려 본다."""
 
@@ -949,13 +819,13 @@ class CodexNodeTest(unittest.TestCase):
         def __init__(self, folder):
             self.folder, self.calls = folder, []
 
-        def run(self, script, source, verb, talk, data=b""):
-            self.calls.append((script, verb, talk, data))
-            done = subprocess.run([sys.executable, "-c", source, verb, talk], input=data, stdout=subprocess.PIPE,
+        def run(self, script, source):
+            self.calls.append(script)
+            done = subprocess.run([sys.executable, "-c", source], stdout=subprocess.PIPE,
                                   env=dict(os.environ, CODEX_HOME=self.folder, PATH=""), timeout=20)
             return done.stdout.decode("utf-8")
 
-    def test_look_read_and_queue(self):
+    def test_look(self):
         with tempfile.TemporaryDirectory() as folder:
             day = os.path.join(folder, "sessions", "2026", "01", "02")
             os.makedirs(day)
@@ -968,16 +838,6 @@ class CodexNodeTest(unittest.TestCase):
             (session,) = codex.look("vm", node)
             self.assertEqual((session.machine, session.state, session.cwd, session.talk, session.block),
                              ("vm", "idle", "/w/app", "codex:abc", "codex-solo"))
-            self.assertEqual([text for text, _ in answers.read(session.talk, node).answers], ["끝 🙂"])
-            self.assertEqual(sender.send(node, 0, "해 줘; rm -rf /", session.talk), "no-codex")
-            self.assertEqual(node.calls[-1][1:], ("queue", "abc", "해 줘; rm -rf /".encode()))
-            self.assertNotIn("rm -rf", node.calls[-1][0])
-
-    def test_waiting_blocks_sending_and_real_window_takes_only_ids(self):
-        waiting = Session("pc", "codex:abc", "waiting", "/w", block="codex", talk="codex:abc")
-        self.assertEqual(sender.why_not(waiting), "waiting")
-        with self.assertRaises(OSError):
-            realwindow.open_codex(None, "codex:--last; x")
 
 
 class CodexTest(unittest.TestCase):
@@ -1018,10 +878,6 @@ class CodexTest(unittest.TestCase):
         self.see()
         self.write("event_msg", {"type": "task_complete", "last_agent_message": None, "error": {"message": "x"}})
         self.assertEqual(self.see(), (["stopped"], 1))
-        reading = answers.read("codex:abc")
-        self.assertEqual([text for text, _ in reading.answers], ["끝"])
-        self.assertTrue(reading.unanswered)
-        self.assertEqual(sender.why_not(self.tracker.cats["codex:abc"]), "")
 
     def test_skips_subagents_old_files_and_unknown_shapes(self):
         self.write("session_meta", {"id": "abc", "cwd": "/w", "source": {"subagent": "review"}})

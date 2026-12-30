@@ -2,11 +2,10 @@
 import runpy
 import sys
 
-NAMES = ("setup_node", "win_send", "realwindow", "shortcut")
+NAMES = ("setup_node", "shortcut")
 
 def check():
     """묶음에 빠진 것이 없는지 본다. build.py가 만든 뒤 바로 부른다."""
-    import ssl  # noqa: F401
     import tkinter  # noqa: F401
 
     import remote  # noqa: F401  (asyncssh와 그것이 쓰는 암호 부품)
