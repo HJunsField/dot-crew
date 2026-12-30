@@ -85,6 +85,24 @@ def command(tool, folder="", install=False):
     return ["bash", "-c", script + "; echo; read -r -p 'Enter를 누르면 닫혀요' _"]
 
 
+def resume_args(tool, session):
+    """그 대화를 이어 여는 인자. session이 없으면 지난 대화 목록을 연다."""
+    if tool == "claude":
+        return ["--resume", *([session] if session else [])]
+    return ["resume", session or "--include-non-interactive"]
+
+
+def resume_command(tool, folder, session=""):
+    """이 PC의 새 터미널에서 대화를 이어 여는 명령(목록)."""
+    folder = os.path.expanduser(folder.strip() or "~")
+    run = found(tool) + resume_args(tool, session)
+    if sessions.WINDOWS:
+        script = f"Set-Location -LiteralPath {_quote(folder)}; & {' '.join(map(_quote, run))}"
+        return ["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", script]
+    script = f"cd -- {shlex.quote(folder)} && {shlex.join(run)}"
+    return ["bash", "-c", script + "; echo; read -r -p 'Enter를 누르면 닫혀요' _"]
+
+
 def open_terminal(tool, folder="", install=False):
     """터미널이 없으면 OSError."""
     return realwindow._terminal(command(tool, folder, install))

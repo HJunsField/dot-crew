@@ -9,6 +9,8 @@ import tempfile
 import time
 import tkinter as tk
 import unittest
+import realwindow
+import connect
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1033,6 +1035,21 @@ class CodexTest(unittest.TestCase):
         codex._seen.clear()
         self.write("other", {})
         self.assertEqual(codex.look("pc"), [])
+
+
+class ResumeTest(unittest.TestCase):
+    def test_commands_resume_the_tabs_conversation(self):
+        with mock.patch.object(connect, "found", lambda tool: [tool]):
+            self.assertIn("claude", connect.resume_command("claude", "~", "abc-1")[-1])
+            self.assertIn("--resume", connect.resume_command("claude", "~", "abc-1")[-1])
+            self.assertIn("abc-1", connect.resume_command("codex", "~", "abc-1")[-1])
+        self.assertEqual(connect.resume_args("claude", ""), ["--resume"])
+        self.assertEqual(connect.resume_args("codex", ""), ["resume", "--include-non-interactive"])
+        opened = []
+        with mock.patch.object(realwindow, "_terminal", opened.append):
+            realwindow.open_resume("me@host", "~/my lab", "codex", ["resume", "abc-1"])
+        self.assertEqual(opened[0][:4], ["ssh", "-t", "--", "me@host"])
+        self.assertEqual(shlex.split(opened[0][4])[-4:], ["~/my lab", "codex", "resume", "abc-1"])
 
 
 class HelpTest(unittest.TestCase):

@@ -44,7 +44,8 @@ class WorkWindow:
         self.tabs = self.row()  # 이 작업의 세션들
         line2 = self.row()
         style.button(line2, "새 대화", self.clear, size=8).pack(side="left")
-        tk.Label(line2, text="탭: 두 번 눌러 이름 · 끌어서 옮기기 · 줄 밖으로 끌면 분리 · 다른 창 탭 줄에 대면 합치기", bg=PAPER, fg=FAINT,
+        style.button(line2, "터미널", self.terminal, size=8).pack(side="left", padx=4)
+        tk.Label(line2, text="탭: 두 번 눌러 이름 · 끌어서 이동·분리", bg=PAPER, fg=FAINT,
                  font=(FONT, 7)).pack(side="right")
 
         line = self.row()
@@ -65,7 +66,7 @@ class WorkWindow:
         self.send_button.pack(side="right")
         self.stop_button = style.button(bottom, "중지", self.stop)
         self.stop_button.pack(side="right", padx=4)
-        self.setup_button = style.button(bottom, "설치·로그인 (터미널)", self.setup)
+        self.setup_button = style.button(bottom, "설치·로그인", self.setup)
         self.state = tk.Label(bottom, bg=PAPER, fg=FAINT, font=(FONT, 8))
         self.state.pack(side="right", padx=4)
         self.input = winput.message_box(self.root, (FONT, 10), self.send_soon)
@@ -451,6 +452,32 @@ class WorkWindow:
         if not self.talk.running:
             self.talk.clear()
             self.redraw()
+
+    def terminal(self):
+        """이 탭의 대화를 진짜 터미널에서 이어 연다. /resume, /effort 같은 명령은 거기서 쓴다."""
+        talk = self.talk
+        if talk.running:
+            messagebox.showinfo("dot-crew", "지금 하는 일이 끝난 다음에 열 수 있어요.", parent=self.root)
+            return
+        session = talk.session if tasks.ID.fullmatch(talk.session) else ""
+        folder = talk.folder if session else self.folder.get()  # 대화는 그 폴더에서만 이어진다
+        args = connect.resume_args(self.tool, session)
+        try:
+            if self.address:
+                realwindow.open_resume(self.address, folder, self.tool, args)
+            elif not connect.found(self.tool):
+                messagebox.showinfo("dot-crew", f"{connect.NAMES[self.tool]}가 없어요. 먼저 [설치·로그인]을 누르세요.",
+                                    parent=self.root)
+                self.setup_button.pack(side="left")
+                return
+            else:
+                realwindow._terminal(connect.resume_command(self.tool, folder, session))
+        except OSError:
+            messagebox.showerror("dot-crew", "터미널이나 ssh를 찾지 못해 열 수 없어요.", parent=self.root)
+            return
+        talk.lines.append(("info", "터미널에서 이어 열었어요. 거기서 나눈 말은 여기에 안 보이지만, 다음 지시는 이어져요." if session
+                           else "터미널에서 지난 대화 목록을 열었어요. 거기 대화는 여기와 따로예요."))
+        self.update()
 
     def setup(self):
         """설치와 로그인은 화면에서 직접 해야 해서 터미널을 연다."""

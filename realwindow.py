@@ -108,6 +108,23 @@ def open_node(address, folder, tool="claude"):
                       shlex.join(["sh", "-c", START, "dot-cat", folder, name, tool])])
 
 
+# $1 = 작업 폴더, $2 = claude나 codex, 나머지 = 그 도구에 줄 인자
+RESUME = r'''PATH="$HOME/.local/bin:$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+stop() { echo "$1"; echo "Enter를 누르면 닫혀요."; read -r _; exit 1; }
+folder=$1 tool=$2; shift 2
+command -v "$tool" >/dev/null 2>&1 || stop "이 노드에 $tool 가 없어요. 작업 창의 [설치·로그인]을 먼저 누르세요."
+case "$folder" in "~") folder=$HOME ;; "~/"*) folder=$HOME/${folder#??} ;; esac
+cd -- "$folder" || stop "폴더가 없어요: $folder"
+"$tool" "$@"
+echo; echo "Enter를 누르면 닫혀요."; read -r _'''
+
+
+def open_resume(address, folder, tool, args):
+    """새 터미널에서 그 노드에 SSH로 들어가 대화를 이어 연다."""
+    return _terminal(["ssh", "-t", "--", address,
+                      shlex.join(["sh", "-c", RESUME, "dot-crew", folder.strip() or "~", tool, *args])])
+
+
 def _terminal(command, startup=None):
     if WINDOWS:
         return subprocess.Popen(command, creationflags=NEW_CONSOLE, startupinfo=startup)
