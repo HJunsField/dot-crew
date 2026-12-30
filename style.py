@@ -1,4 +1,5 @@
 """모든 창이 같이 쓰는 색과 단추. 색은 캐릭터 그림의 크림색 바탕에 맞춘다."""
+import os
 import tkinter as tk
 
 PAPER, INK, FAINT = "#f6f1e7", "#3b3038", "#8a7f86"
@@ -37,6 +38,17 @@ class Note(tk.Label):
         else:
             self.pack_forget()
             self.holder.config(height=1)  # 비운 틀은 스스로 줄지 않는다
+
+
+def no_animation(window):
+    """Windows가 창을 띄우고 옮길 때 넣는 흐려지는 효과를 끈다."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        window.update_idletasks()
+        off = wintypes.BOOL(True)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(wintypes.HWND(int(window.wm_frame(), 16)), 3,
+                                                   ctypes.byref(off), ctypes.sizeof(off))
 
 
 def front(window, focus=True):

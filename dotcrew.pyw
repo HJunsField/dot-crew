@@ -322,9 +322,9 @@ class App:
         self.save_tabs(machine, number)
         return session
 
-    def tear_off(self, machine, number, session):
+    def tear_off(self, machine, number, session, place):
         """끌어낸 세션만 담은 창을 새로 띄운다."""
-        window = WorkWindow(self, machine, number, session, {session}, quiet=True)
+        window = WorkWindow(self, machine, number, session, {session}, quiet=True, place=place)
         self.work.append(window)
         return window
 
