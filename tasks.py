@@ -128,6 +128,8 @@ class Codex:
         method, number, params = event.get("method"), event.get("id"), event.get("params") or {}
         if "error" in event and number == 2 and not method:  # account/read를 모르는 옛 Codex는 그냥 시작한다
             self._begin()
+        elif "error" in event and number == 3 and self.resume and "active writer" in event["error"].get("message", ""):
+            self._fork()  # 터미널이나 Codex 앱이 그 대화를 붙잡고 있으면 고쳐 쓸 수 없다. 갈라 받아 잇는다
         elif method and number is not None:
             self._asked(method, number, params)
         elif method == "item/started" and params.get("item", {}).get("type") == "commandExecution":
@@ -156,10 +158,17 @@ class Codex:
                 self.out.append(("error", "Codex에 로그인이 안 돼 있어요. 아래 [설치·로그인]을 눌러 로그인한 뒤 다시 보내세요."))
             else:
                 self._begin()
-        elif number == 3:
+        elif number in (3, 5):
             self.session = event["result"]["thread"]["id"]
             self.send.append({"id": 4, "method": "turn/start",
                               "params": {"threadId": self.session, "input": [{"type": "text", "text": self.prompt}]}})
+
+    def _fork(self):
+        thread = {**self.settings, "threadId": self.resume}
+        if self.folder:
+            thread["cwd"] = self.folder
+        self.out.append(("info", "이 대화를 터미널이나 Codex 앱이 열어 두고 있어, 내용을 그대로 복사해 이어 가요."))
+        self.send.append({"id": 5, "method": "thread/fork", "params": thread})
 
     def _begin(self):
         thread = {**self.settings}

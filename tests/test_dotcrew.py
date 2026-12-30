@@ -512,6 +512,19 @@ class TaskTest(unittest.TestCase):
         self.assertTrue(codex.done)
 
 
+class CodexBusyTest(unittest.TestCase):
+    def test_a_held_conversation_is_copied_and_continued(self):
+        driver = tasks.Codex("읽기만", "abc-1", "해 줘", "")
+        driver.read({"id": 3, "error": {"message": "thread abc-1 already has an active writer"}})
+        self.assertFalse(driver.done)
+        self.assertEqual((driver.send[-1]["method"], driver.send[-1]["params"]["threadId"]), ("thread/fork", "abc-1"))
+        driver.read({"id": 5, "result": {"thread": {"id": "new-2"}}})
+        self.assertEqual((driver.session, driver.send[-1]["params"]["threadId"]), ("new-2", "new-2"))
+        other = tasks.Codex("읽기만", "abc-1", "해 줘", "")
+        other.read({"id": 3, "error": {"message": "no such thread"}})
+        self.assertTrue(other.done)
+
+
 @unittest.skipUnless(os.name != "nt" and shutil.which("sh"), "노드의 sh 스크립트")
 class NodeTaskTest(unittest.TestCase):
     """노드의 스크립트를 가짜 claude와 함께 ssh 없이 sh로 돌린다."""

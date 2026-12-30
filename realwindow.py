@@ -61,6 +61,8 @@ folder=$1 tool=$2; shift 2
 command -v "$tool" >/dev/null 2>&1 || stop "이 노드에 $tool 가 없어요. 작업 창의 [설치·로그인]을 먼저 누르세요."
 case "$folder" in "~") folder=$HOME ;; "~/"*) folder=$HOME/${folder#??} ;; esac
 cd -- "$folder" || stop "폴더가 없어요: $folder"
+# codex의 뒤에서 도는 서버는 터미널을 닫아도 대화를 붙잡는다. 되는 버전이면 그것 없이 연다
+[ "$tool" = codex ] && codex resume --help 2>/dev/null | grep -q -- --no-daemon && set -- "$@" --no-daemon
 "$tool" "$@"
 echo; echo "Enter를 누르면 닫혀요."; read -r _'''
 

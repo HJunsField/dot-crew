@@ -5,6 +5,7 @@ import re
 import shlex
 import shutil
 import socket
+import subprocess
 
 import codex
 import realwindow
@@ -92,10 +93,21 @@ def resume_args(tool, session):
     return ["resume", session or "--include-non-interactive"]
 
 
+def _alone(run):
+    """codex가 뒤에서 도는 서버 없이 열 수 있으면 --no-daemon을 붙인다. 그 서버는 터미널을 닫아도 대화를 붙잡는다."""
+    try:
+        done = subprocess.run(run + ["resume", "--help"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10,
+                              creationflags=sessions.NO_WINDOW if sessions.WINDOWS else 0)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return ["--no-daemon"] if b"--no-daemon" in done.stdout else []
+
+
 def resume_command(tool, folder, session=""):
     """이 PC의 새 터미널에서 대화를 이어 여는 명령(목록)."""
     folder = os.path.expanduser(folder.strip() or "~")
-    run = found(tool) + resume_args(tool, session)
+    run = found(tool)
+    run = run + resume_args(tool, session) + (_alone(run) if tool == "codex" else [])
     if sessions.WINDOWS:
         script = f"Set-Location -LiteralPath {_quote(folder)}; & {' '.join(map(_quote, run))}"
         return ["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", script]
